@@ -1,10 +1,25 @@
 'use client';
 
 import { useState } from 'react';
-import { MessageSquarePlus, Target, CheckCircle2, AlertTriangle, CalendarClock } from 'lucide-react';
+import {
+  MessageSquarePlus,
+  Target,
+  CheckCircle2,
+  AlertTriangle,
+  CalendarClock,
+  MapPin,
+  ExternalLink,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { captureCurrentPosition, formatDistance } from '@/lib/geo';
-import type { MerchantVisitRecord, Profile, VisitOutcome } from '@/types/database';
+import type {
+  MerchantVisitRecord,
+  Profile,
+  RepTargetPerformance,
+  VisitOutcome,
+} from '@/types/database';
+
+type PeriodTab = 'daily' | 'weekly' | 'monthly';
 
 const BUSINESS_TYPES = [
   'Hotel',
@@ -25,20 +40,28 @@ const OBJECTION_PRESETS = [
   'Needs more time to decide',
 ];
 
-function isSameEthiopiaDay(iso: string) {
-  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' });
-  return fmt.format(new Date(iso)) === fmt.format(new Date());
+function getMapReviewUrl(visit: MerchantVisitRecord): string | null {
+  if (visit.client_maps_url && /^https?:\/\//i.test(visit.client_maps_url.trim())) {
+    return visit.client_maps_url.trim();
+  }
+  if (visit.latitude !== null && visit.longitude !== null) {
+    return `https://www.google.com/maps?q=${visit.latitude},${visit.longitude}`;
+  }
+  return null;
 }
 
 export default function VisitReportPanel({
   profile,
   visits,
+  targetPerf,
   onVisitLogged,
 }: {
   profile: Profile;
   visits: MerchantVisitRecord[];
+  targetPerf: RepTargetPerformance | null;
   onVisitLogged: () => void;
 }) {
+  const [period, setPeriod] = useState<PeriodTab>('daily');
   const [businessName, setBusinessName] = useState('');
   const [businessType, setBusinessType] = useState('Restaurant / Cafe');
   const [contactName, setContactName] = useState('');
@@ -49,20 +72,66 @@ export default function VisitReportPanel({
   const [notes, setNotes] = useState('');
   const [autoCreateLead, setAutoCreateLead] = useState(true);
 
+  // Dedicated Client Location for Manager Review
+  const [clientLocationNote, setClientLocationNote] = useState('');
+  const [clientMapsUrl, setClientMapsUrl] = useState('');
+  const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lng: number; acc: number } | null>(null);
+  const [pinning, setPinning] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'major' | 'minor'; text: string } | null>(null);
 
-  const todayVisits = visits.filter((v) => isSameEthiopiaDay(v.created_at));
-  const convincedToday = todayVisits.filter((v) => v.outcome === 'convinced').length;
-  const dailyTarget = profile.daily_visit_target || 8;
-  const progressPct = Math.min(100, Math.round((todayVisits.length / dailyTarget) * 100));
+  const visitsDone =
+    period === 'daily'
+      ? targetPerf?.visits_today ?? 0
+      : period === 'weekly'
+      ? targetPerf?.visits_week ?? 0
+      : targetPerf?.visits_month ?? 0;
+
+  const visitsTarget =
+    period === 'daily'
+      ? targetPerf?.daily_visit_target ?? profile.daily_visit_target ?? 8
+      : period === 'weekly'
+      ? targetPerf?.weekly_visit_target ?? profile.weekly_visit_target ?? 40
+      : targetPerf?.monthly_visit_target ?? profile.monthly_visit_target ?? 160;
+
+  const convincedCount =
+    period === 'daily'
+      ? targetPerf?.convinced_today ?? 0
+      : period === 'weekly'
+      ? targetPerf?.convinced_week ?? 0
+      : targetPerf?.convinced_month ?? 0;
+
+  const progressPct = visitsTarget > 0 ? Math.min(100, Math.round((visitsDone / visitsTarget) * 100)) : 0;
+
+  async function handlePinClientLocation() {
+    setPinning(true);
+    setFeedback(null);
+    const geo = await captureCurrentPosition();
+    if (geo.ok) {
+      setPinnedCoords({ lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy });
+    } else {
+      setFeedback({ kind: 'minor', text: geo.message });
+    }
+    setPinning(false);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
 
-    const geo = await captureCurrentPosition();
+    let lat = pinnedCoords?.lat ?? null;
+    let lng = pinnedCoords?.lng ?? null;
+
+    if (lat === null || lng === null) {
+      const geo = await captureCurrentPosition();
+      if (geo.ok) {
+        lat = geo.latitude;
+        lng = geo.longitude;
+      }
+    }
+
     const supabase = createClient();
 
     const { data, error } = await supabase.rpc('log_merchant_visit', {
@@ -74,9 +143,11 @@ export default function VisitReportPanel({
       p_objection_reason: outcome === 'convinced' ? null : objectionReason.trim() || null,
       p_follow_up_date: outcome === 'follow_up' && followUpDate ? followUpDate : null,
       p_communication_notes: notes.trim(),
-      p_latitude: geo.ok ? geo.latitude : null,
-      p_longitude: geo.ok ? geo.longitude : null,
+      p_latitude: lat,
+      p_longitude: lng,
       p_create_qr_lead: outcome === 'convinced' && autoCreateLead,
+      p_client_location_note: clientLocationNote.trim() || null,
+      p_client_maps_url: clientMapsUrl.trim() || null,
     });
 
     if (error) {
@@ -98,12 +169,16 @@ export default function VisitReportPanel({
     setObjectionReason('');
     setFollowUpDate('');
     setNotes('');
+    setClientLocationNote('');
+    setClientMapsUrl('');
+    setPinnedCoords(null);
 
-    const parts: string[] = ['Merchant pitch report saved'];
-    if (res?.merchant_created) parts.push('and added to ETHQR Merchant Pipeline');
+    const parts: string[] = ['Report submitted & Supervisor/BD Manager notified'];
+    if (res?.merchant_created) parts.push('— added to ETHQR Pipeline');
     if (res?.distance_meters !== null && res?.distance_meters !== undefined) {
       parts.push(`(${formatDistance(res.distance_meters)} from zone)`);
     }
+
     if (res?.same_spot_flag) {
       setFeedback({
         kind: 'minor',
@@ -131,27 +206,56 @@ export default function VisitReportPanel({
             Merchant Communication & ETHQR Pitch Report
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Log every hotel, restaurant, or shop you speak with about accepting ETHQR payments.
+            Log every hotel, restaurant, or shop pitch and drop the client&apos;s location for review. Your Supervisor and BD Manager are notified automatically.
           </p>
         </div>
 
-        <div className="min-w-[210px] rounded-lg border border-major/20 bg-major-soft p-3">
-          <div className="flex items-center justify-between text-xs font-semibold text-major-dark">
-            <span className="flex items-center gap-1">
-              <Target className="h-3.5 w-3.5" /> Today&apos;s Target
+        {/* Rep Daily / Weekly / Monthly Target Progress */}
+        <div className="min-w-[260px] rounded-xl border border-major/25 bg-major-soft/60 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 text-xs font-bold text-major-dark">
+              <Target className="h-3.5 w-3.5" /> Target Progress
             </span>
-            <span>
-              {todayVisits.length} / {dailyTarget} visits
+            <div className="inline-flex rounded-md bg-white p-0.5 text-[11px] font-semibold">
+              {(['daily', 'weekly', 'monthly'] as PeriodTab[]).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setPeriod(tab)}
+                  className={`rounded px-2 py-0.5 capitalize transition ${
+                    period === tab ? 'bg-major text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-2 flex items-baseline justify-between text-xs font-semibold">
+            <span className="text-slate-800">
+              {visitsDone} / {visitsTarget} pitches
+            </span>
+            <span className={progressPct >= 75 ? 'text-major-dark' : 'text-minor-dark'}>
+              {progressPct}%
             </span>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white">
             <div
-              className="h-full rounded-full bg-major transition-all"
+              className={`h-full rounded-full transition-all ${progressPct >= 75 ? 'bg-major' : 'bg-minor'}`}
               style={{ width: `${progressPct}%` }}
             />
           </div>
           <p className="mt-1.5 text-[11px] font-medium text-slate-700">
-            Convinced today: <strong className="text-major-dark">{convincedToday}</strong>
+            Convinced ({period}): <strong className="text-major-dark">{convincedCount}</strong>
+            {period === 'monthly' && targetPerf && (
+              <span className="ml-2">
+                · Approved QR:{' '}
+                <strong className="text-major-dark">
+                  {targetPerf.approved_month} / {targetPerf.monthly_merchant_target}
+                </strong>
+              </span>
+            )}
           </p>
         </div>
       </div>
@@ -192,6 +296,60 @@ export default function VisitReportPanel({
           placeholder="Merchant Phone Number (e.g., 09...)"
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-major focus:outline-none"
         />
+
+        {/* Dedicated Client Location Drop Space for Review */}
+        <div className="rounded-lg border border-major/25 bg-white p-3.5 sm:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-major-dark">
+              <MapPin className="h-3.5 w-3.5" /> Client Location Drop (For Supervisor & BDM Review)
+            </label>
+            <button
+              type="button"
+              disabled={pinning}
+              onClick={() => void handlePinClientLocation()}
+              className="inline-flex items-center gap-1.5 rounded-md bg-major-soft px-3 py-1.5 text-xs font-semibold text-major-dark hover:bg-major hover:text-white disabled:opacity-50"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              {pinning
+                ? 'Capturing Pin...'
+                : pinnedCoords
+                ? 'Re-Capture Client GPS Pin'
+                : 'Capture Client GPS Pin'}
+            </button>
+          </div>
+
+          {pinnedCoords && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-major-soft/60 px-3 py-1.5 text-xs text-major-dark">
+              <span className="font-mono font-semibold">
+                Pinned: {pinnedCoords.lat.toFixed(5)}, {pinnedCoords.lng.toFixed(5)} (±{pinnedCoords.acc}m)
+              </span>
+              <a
+                href={`https://www.google.com/maps?q=${pinnedCoords.lat},${pinnedCoords.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold underline"
+              >
+                Preview Map <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
+
+          <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+            <input
+              required
+              value={clientLocationNote}
+              onChange={(e) => setClientLocationNote(e.target.value)}
+              placeholder="Client Area / Landmark * (e.g., Bole Medhanialem, beside Edna Mall)"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-major focus:outline-none"
+            />
+            <input
+              value={clientMapsUrl}
+              onChange={(e) => setClientMapsUrl(e.target.value)}
+              placeholder="Optional Google Maps Link (paste share link if available)"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-major focus:outline-none"
+            />
+          </div>
+        </div>
 
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-500">
@@ -285,7 +443,7 @@ export default function VisitReportPanel({
             disabled={submitting}
             className="rounded-lg bg-major px-5 py-2.5 text-sm font-semibold text-white hover:bg-major-dark disabled:opacity-50"
           >
-            {submitting ? 'Capturing GPS & Saving...' : 'Submit Communication Report'}
+            {submitting ? 'Saving & Notifying Managers...' : 'Submit Communication Report'}
           </button>
         </div>
       </form>
@@ -313,59 +471,74 @@ export default function VisitReportPanel({
             Recent Pitch & Communication Reports
           </h3>
           <ul className="divide-y divide-slate-100 text-sm">
-            {visits.slice(0, 8).map((v) => (
-              <li key={v.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900">{v.business_name}</span>
-                    <span className="text-xs text-slate-500">({v.business_type})</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                        v.outcome === 'convinced'
-                          ? 'bg-major text-white'
-                          : v.outcome === 'follow_up'
-                          ? 'bg-minor-soft text-minor-dark'
-                          : 'bg-minor text-white'
-                      }`}
-                    >
-                      {v.outcome.replace('_', ' ')}
-                    </span>
-                    {v.same_spot_flag && (
-                      <span className="rounded-full bg-minor-soft px-2 py-0.5 text-[11px] font-semibold text-minor-dark">
-                        Same-Spot GPS
+            {visits.slice(0, 8).map((v) => {
+              const mapUrl = getMapReviewUrl(v);
+              return (
+                <li key={v.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900">{v.business_name}</span>
+                      <span className="text-xs text-slate-500">({v.business_type})</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                          v.outcome === 'convinced'
+                            ? 'bg-major text-white'
+                            : v.outcome === 'follow_up'
+                            ? 'bg-minor-soft text-minor-dark'
+                            : 'bg-minor text-white'
+                        }`}
+                      >
+                        {v.outcome.replace('_', ' ')}
                       </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-600">{v.communication_notes}</p>
-                  {(v.objection_reason || v.follow_up_date) && (
-                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-minor-dark">
-                      {v.objection_reason && <span>Feedback: {v.objection_reason}</span>}
+                      {v.same_spot_flag && (
+                        <span className="rounded-full bg-minor-soft px-2 py-0.5 text-[11px] font-semibold text-minor-dark">
+                          Same-Spot GPS
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">{v.communication_notes}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]">
+                      {v.client_location_note && (
+                        <span className="inline-flex items-center gap-1 text-slate-600">
+                          <MapPin className="h-3 w-3 text-major" /> {v.client_location_note}
+                        </span>
+                      )}
+                      {mapUrl && (
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-major hover:underline"
+                        >
+                          View Location Pin <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                       {v.follow_up_date && (
-                        <span className="inline-flex items-center gap-1 font-semibold">
+                        <span className="inline-flex items-center gap-1 font-semibold text-minor-dark">
                           <CalendarClock className="h-3 w-3" /> Follow-up: {v.follow_up_date}
                         </span>
                       )}
-                    </p>
-                  )}
-                </div>
-                <div className="text-right text-xs text-slate-500">
-                  {v.distance_meters !== null && (
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 font-semibold ${
-                        v.within_geofence
-                          ? 'bg-major-soft text-major-dark'
-                          : 'bg-minor-soft text-minor-dark'
-                      }`}
-                    >
-                      {formatDistance(v.distance_meters)}
-                    </span>
-                  )}
-                  <div className="mt-1 text-[11px] text-slate-400">
-                    {new Date(v.created_at).toLocaleString()}
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
+                  <div className="text-right text-xs text-slate-500">
+                    {v.distance_meters !== null && (
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 font-semibold ${
+                          v.within_geofence
+                            ? 'bg-major-soft text-major-dark'
+                            : 'bg-minor-soft text-minor-dark'
+                        }`}
+                      >
+                        {formatDistance(v.distance_meters)}
+                      </span>
+                    )}
+                    <div className="mt-1 text-[11px] text-slate-400">
+                      {new Date(v.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

@@ -1,7 +1,7 @@
 ﻿import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { connection } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import NotificationBell from '@/components/NotificationBell';
 
 const ROLE_LABELS: Record<string, string> = {
   sales_rep: 'Sales Representative',
@@ -10,9 +10,10 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  await connection();
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
   const { data: profile } = await supabase
@@ -31,8 +32,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b-2 border-minor bg-major text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link href="/dashboard" className="text-lg font-bold tracking-tight">
               EthSwitch <span className="text-minor-soft">FieldForce</span>
             </Link>
@@ -43,7 +44,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <NotificationBell />
             <span className="hidden text-sm text-major-soft sm:inline">
               {profile?.full_name ?? user.email}
             </span>

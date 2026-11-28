@@ -3,6 +3,9 @@ export type RepStatus = 'checked_in' | 'in_field' | 'on_break' | 'checked_out';
 export type MerchantStage = 'lead' | 'in_progress' | 'pending_review' | 'approved' | 'rejected' | 'pending';
 export type DecisionOutcome = 'approved' | 'rejected' | 'pending';
 export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
+export type IssuePriority = 'normal' | 'urgent';
+export type IssueStatus = 'open' | 'in_review' | 'resolved';
+export type NotificationType = 'visit_report' | 'field_issue' | 'issue_update' | 'merchant_decision';
 
 export interface LocationRecord {
   id: string;
@@ -22,6 +25,8 @@ export interface Profile {
   supervisor_id: string | null;
   assigned_location_id: string | null;
   daily_visit_target: number;
+  weekly_visit_target: number;
+  monthly_visit_target: number;
   monthly_merchant_target: number;
   locations?: LocationRecord | null;
 }
@@ -53,6 +58,8 @@ export interface MerchantVisitRecord {
   objection_reason: string | null;
   follow_up_date: string | null;
   communication_notes: string;
+  client_location_note: string | null;
+  client_maps_url: string | null;
   latitude: number | null;
   longitude: number | null;
   distance_meters: number | null;
@@ -62,22 +69,67 @@ export interface MerchantVisitRecord {
   rep?: { full_name: string; email: string } | null;
 }
 
-export interface RepDailyMonitoring {
+export interface FieldIssueRecord {
+  id: string;
+  rep_id: string;
+  location_id: string | null;
+  category: string;
+  priority: IssuePriority;
+  merchant_name: string | null;
+  description: string;
+  status: IssueStatus;
+  resolution_note: string | null;
+  resolved_by: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  distance_meters: number | null;
+  created_at: string;
+  updated_at: string;
+  rep?: { full_name: string; email: string } | null;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipient_id: string;
+  actor_id: string | null;
+  type: NotificationType;
+  title: string;
+  message: string;
+  priority: IssuePriority;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface RepTargetPerformance {
   rep_id: string;
   full_name: string;
   email: string;
   location_name: string | null;
   region_name: string | null;
   daily_visit_target: number;
+  weekly_visit_target: number;
+  monthly_visit_target: number;
   monthly_merchant_target: number;
   visits_today: number;
   convinced_today: number;
   follow_ups_today: number;
   not_interested_today: number;
-  visits_30d: number;
-  convinced_30d: number;
-  same_spot_flags_today: number;
-  out_of_zone_visits_today: number;
+  same_spot_today: number;
+  out_of_zone_today: number;
+  visits_week: number;
+  convinced_week: number;
+  follow_ups_week: number;
+  not_interested_week: number;
+  same_spot_week: number;
+  out_of_zone_week: number;
+  visits_month: number;
+  convinced_month: number;
+  follow_ups_month: number;
+  not_interested_month: number;
+  same_spot_month: number;
+  out_of_zone_month: number;
+  approved_month: number;
+  open_issues_count: number;
   last_visit_at: string | null;
 }
 

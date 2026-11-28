@@ -9,6 +9,8 @@ import {
   Target,
   ShieldCheck,
   MessageSquareText,
+  MapPin,
+  ExternalLink,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatDistance, formatRadius } from '@/lib/geo';
@@ -16,17 +18,28 @@ import { zoomIntegration } from '@/lib/integrations/zoom';
 import type {
   LocationRecord,
   MerchantVisitRecord,
-  RepDailyMonitoring,
   RepLatestStatus,
   RepPerformance,
+  RepTargetPerformance,
 } from '@/types/database';
 
 type TerritoryFilter = 'all' | 'addis' | 'regional';
+type PeriodFilter = 'daily' | 'weekly' | 'monthly';
+
+function getMapReviewUrl(visit: MerchantVisitRecord): string | null {
+  if (visit.client_maps_url && /^https?:\/\//i.test(visit.client_maps_url.trim())) {
+    return visit.client_maps_url.trim();
+  }
+  if (visit.latitude !== null && visit.longitude !== null) {
+    return `https://www.google.com/maps?q=${visit.latitude},${visit.longitude}`;
+  }
+  return null;
+}
 
 export default function TeamMonitorPanel({
   latestStatuses,
   performance,
-  dailyMonitoring = [],
+  targetPerformance = [],
   recentVisits = [],
   title,
   locations = [],
@@ -35,7 +48,7 @@ export default function TeamMonitorPanel({
 }: {
   latestStatuses: RepLatestStatus[];
   performance: RepPerformance[];
-  dailyMonitoring?: RepDailyMonitoring[];
+  targetPerformance?: RepTargetPerformance[];
   recentVisits?: MerchantVisitRecord[];
   title: string;
   locations?: LocationRecord[];
@@ -43,6 +56,7 @@ export default function TeamMonitorPanel({
   onUpdated?: () => void;
 }) {
   const [filter, setFilter] = useState<TerritoryFilter>('all');
+  const [period, setPeriod] = useState<PeriodFilter>('daily');
   const [savingRepId, setSavingRepId] = useState<string | null>(null);
 
   const isAddisRegion = (regionName: string | null) => regionName === 'Addis Ababa';
@@ -55,18 +69,52 @@ export default function TeamMonitorPanel({
 
   const filteredStatuses = latestStatuses.filter((r) => matchesFilter(r.region_name));
   const filteredPerformance = performance.filter((r) => matchesFilter(r.region_name));
-  const filteredMonitoring = dailyMonitoring.filter((r) => matchesFilter(r.region_name));
+  const filteredTargets = targetPerformance.filter((r) => matchesFilter(r.region_name));
 
   const visibleRepIds = new Set(filteredStatuses.map((r) => r.rep_id));
   const filteredVisits = recentVisits.filter((v) => visibleRepIds.has(v.rep_id));
 
+  const getPeriodStats = (r: RepTargetPerformance) => {
+    if (period === 'daily') {
+      return {
+        visits: r.visits_today,
+        target: r.daily_visit_target || 8,
+        convinced: r.convinced_today,
+        followUps: r.follow_ups_today,
+        notInt: r.not_interested_today,
+        sameSpot: r.same_spot_today,
+        outOfZone: r.out_of_zone_today,
+      };
+    }
+    if (period === 'weekly') {
+      return {
+        visits: r.visits_week,
+        target: r.weekly_visit_target || 40,
+        convinced: r.convinced_week,
+        followUps: r.follow_ups_week,
+        notInt: r.not_interested_week,
+        sameSpot: r.same_spot_week,
+        outOfZone: r.out_of_zone_week,
+      };
+    }
+    return {
+      visits: r.visits_month,
+      target: r.monthly_visit_target || 160,
+      convinced: r.convinced_month,
+      followUps: r.follow_ups_month,
+      notInt: r.not_interested_month,
+      sameSpot: r.same_spot_month,
+      outOfZone: r.out_of_zone_month,
+    };
+  };
+
   const activeCheckedIn = filteredStatuses.filter(
     (r) => r.current_status === 'checked_in' || r.current_status === 'in_field'
   ).length;
-  const totalVisitsToday = filteredMonitoring.reduce((acc, r) => acc + r.visits_today, 0);
-  const totalDailyTarget = filteredMonitoring.reduce((acc, r) => acc + r.daily_visit_target, 0);
-  const totalConvincedToday = filteredMonitoring.reduce((acc, r) => acc + r.convinced_today, 0);
-  const totalApproved = filteredPerformance.reduce((acc, r) => acc + r.approved_count, 0);
+  const totalPeriodVisits = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).visits, 0);
+  const totalPeriodTarget = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).target, 0);
+  const totalPeriodConvinced = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).convinced, 0);
+  const totalOpenIssues = filteredTargets.reduce((acc, r) => acc + r.open_issues_count, 0);
 
   const addisLocations = locations.filter((l) => l.region_name === 'Addis Ababa');
   const regionalLocations = locations.filter((l) => l.region_name !== 'Addis Ababa');
@@ -98,45 +146,68 @@ export default function TeamMonitorPanel({
           </p>
         </div>
         <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Pitches Today / Target</p>
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            {period} Pitches / Target
+          </p>
           <p className="mt-1 text-2xl font-bold text-major">
-            {totalVisitsToday} <span className="text-base font-medium text-slate-400">/ {totalDailyTarget}</span>
+            {totalPeriodVisits}{' '}
+            <span className="text-base font-medium text-slate-400">/ {totalPeriodTarget}</span>
           </p>
         </div>
-        <div className="rounded-xl border-l-4 border-minor bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Convinced Today</p>
-          <p className="mt-1 text-2xl font-bold text-minor-dark">{totalConvincedToday}</p>
-        </div>
         <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Approved ETHQR</p>
-          <p className="mt-1 text-2xl font-bold text-major">{totalApproved}</p>
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Convinced ({period})
+          </p>
+          <p className="mt-1 text-2xl font-bold text-major">{totalPeriodConvinced}</p>
+        </div>
+        <div className="rounded-xl border-l-4 border-minor bg-white p-5 shadow-sm">
+          <p className="text-xs font-semibold uppercase text-slate-500">Open Field Issues</p>
+          <p className="mt-1 text-2xl font-bold text-minor-dark">{totalOpenIssues}</p>
         </div>
       </div>
 
-      {/* Remote Digital Target & Field Integrity Monitor */}
+      {/* Daily / Weekly / Monthly Target Performance & GPS Audit */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-              <Target className="h-5 w-5 text-major" /> Remote Daily Target & Digital Field Audit
+              <Target className="h-5 w-5 text-major" /> Target Performance & Remote GPS Audit
             </h2>
             <p className="text-xs text-slate-500">
-              Tracks daily merchant outreach targets and flags same-spot or out-of-zone reporting automatically.
+              Switch between Daily, Weekly, and Monthly targets across Addis Ababa and Regional teams.
             </p>
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
-            {(['all', 'addis', 'regional'] as TerritoryFilter[]).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setFilter(tab)}
-                className={`rounded-md px-3 py-1 transition ${
-                  filter === tab ? 'bg-major text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab === 'all' ? 'All Zones' : tab === 'addis' ? 'Addis Ababa' : 'Regions'}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Period Switcher */}
+            <div className="inline-flex rounded-lg border border-minor/40 bg-minor-soft/40 p-1 text-xs font-semibold">
+              {(['daily', 'weekly', 'monthly'] as PeriodFilter[]).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setPeriod(tab)}
+                  className={`rounded-md px-3 py-1 capitalize transition ${
+                    period === tab ? 'bg-minor text-white' : 'text-minor-dark hover:bg-white/70'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {/* Territory Filter */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              {(['all', 'addis', 'regional'] as TerritoryFilter[]).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setFilter(tab)}
+                  className={`rounded-md px-3 py-1 transition ${
+                    filter === tab ? 'bg-major text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab === 'all' ? 'All Zones' : tab === 'addis' ? 'Addis Ababa' : 'Regions'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -145,17 +216,18 @@ export default function TeamMonitorPanel({
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
               <tr>
                 <th className="py-2 pr-4">Representative</th>
-                <th className="py-2 pr-4">Today&apos;s Target Progress</th>
+                <th className="py-2 pr-4 capitalize">{period} Target Progress</th>
                 <th className="py-2 pr-4">Convinced / Follow-Up / No</th>
                 <th className="py-2 pr-4">Remote GPS Integrity</th>
-                <th className="py-2">Last Pitch Report</th>
+                <th className="py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredMonitoring.map((row) => {
-                const target = row.daily_visit_target || 8;
-                const pct = Math.min(100, Math.round((row.visits_today / target) * 100));
-                const hasFlag = row.same_spot_flags_today > 0 || row.out_of_zone_visits_today > 0;
+              {filteredTargets.map((row) => {
+                const s = getPeriodStats(row);
+                const pct = s.target > 0 ? Math.min(100, Math.round((s.visits / s.target) * 100)) : 0;
+                const hasFlag = s.sameSpot > 0 || s.outOfZone > 0;
+                const onTrack = pct >= 70;
 
                 return (
                   <tr key={row.rep_id}>
@@ -167,48 +239,55 @@ export default function TeamMonitorPanel({
                       </div>
                     </td>
                     <td className="py-3 pr-4">
-                      <div className="w-40">
+                      <div className="w-44">
                         <div className="flex justify-between text-xs font-semibold">
                           <span className="text-slate-700">
-                            {row.visits_today} / {target}
+                            {s.visits} / {s.target} pitches
                           </span>
-                          <span className={pct >= 75 ? 'text-major' : 'text-minor-dark'}>
-                            {pct}%
-                          </span>
+                          <span className={onTrack ? 'text-major' : 'text-minor-dark'}>{pct}%</span>
                         </div>
                         <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                           <div
-                            className={`h-full rounded-full ${pct >= 75 ? 'bg-major' : 'bg-minor'}`}
+                            className={`h-full rounded-full ${onTrack ? 'bg-major' : 'bg-minor'}`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {period === 'monthly' && (
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Approved QR: <strong>{row.approved_month}</strong> / {row.monthly_merchant_target}
+                          </p>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 pr-4 text-xs font-semibold">
-                      <span className="text-major">{row.convinced_today} Convinced</span>
+                      <span className="text-major">{s.convinced} Convinced</span>
                       <span className="mx-1.5 text-slate-300">|</span>
-                      <span className="text-minor-dark">{row.follow_ups_today} Follow-up</span>
+                      <span className="text-minor-dark">{s.followUps} Follow-up</span>
                       <span className="mx-1.5 text-slate-300">|</span>
-                      <span className="text-slate-500">{row.not_interested_today} No</span>
+                      <span className="text-slate-500">{s.notInt} No</span>
                     </td>
                     <td className="py-3 pr-4 text-xs">
-                      {row.visits_today === 0 ? (
-                        <span className="text-slate-400">No reports today</span>
+                      {s.visits === 0 ? (
+                        <span className="text-slate-400">No reports</span>
                       ) : hasFlag ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-minor-soft px-2.5 py-0.5 font-semibold text-minor-dark">
                           <AlertCircle className="h-3.5 w-3.5" />
-                          {row.same_spot_flags_today > 0
-                            ? `${row.same_spot_flags_today} Same-Spot`
-                            : `${row.out_of_zone_visits_today} Out-of-Zone`}
+                          {s.sameSpot > 0 ? `${s.sameSpot} Same-Spot` : `${s.outOfZone} Out-of-Zone`}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-major-soft px-2.5 py-0.5 font-semibold text-major-dark">
-                          <ShieldCheck className="h-3.5 w-3.5" /> Verified Field Spread
+                          <ShieldCheck className="h-3.5 w-3.5" /> Verified Spread
                         </span>
                       )}
                     </td>
-                    <td className="py-3 text-xs text-slate-500">
-                      {row.last_visit_at ? new Date(row.last_visit_at).toLocaleString() : '—'}
+                    <td className="py-3 text-xs">
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 font-semibold ${
+                          onTrack ? 'bg-major-soft text-major-dark' : 'bg-minor-soft text-minor-dark'
+                        }`}
+                      >
+                        {onTrack ? 'On Track' : 'Needs Coaching'}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -218,10 +297,10 @@ export default function TeamMonitorPanel({
         </div>
       </section>
 
-      {/* Live Merchant Communication Feed */}
+      {/* Live Merchant Communication Feed with Client Location Review */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900">
-          <MessageSquareText className="h-5 w-5 text-minor" /> Recent Merchant Pitch Reports
+          <MessageSquareText className="h-5 w-5 text-minor" /> Recent Merchant Pitch Reports & Client Locations
         </h2>
         {filteredVisits.length === 0 ? (
           <p className="text-sm text-slate-500">No merchant communication reports logged yet.</p>
@@ -231,76 +310,92 @@ export default function TeamMonitorPanel({
               <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="py-2 pr-4">Merchant & Type</th>
+                  <th className="py-2 pr-4">Client Location (Review)</th>
                   <th className="py-2 pr-4">Representative</th>
-                  <th className="py-2 pr-4">Outcome</th>
-                  <th className="py-2 pr-4">Communication & Feedback</th>
-                  <th className="py-2">Distance / Check</th>
+                  <th className="py-2 pr-4">Outcome & Notes</th>
+                  <th className="py-2">GPS Audit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredVisits.slice(0, 12).map((v) => (
-                  <tr key={v.id} className="align-top">
-                    <td className="py-3 pr-4">
-                      <div className="font-semibold text-slate-900">{v.business_name}</div>
-                      <div className="text-xs text-slate-500">
-                        {v.business_type} · {v.contact_name}
-                        {v.contact_phone ? ` (${v.contact_phone})` : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-slate-700">
-                      {v.rep?.full_name ?? 'Sales Rep'}
-                      <div className="text-[11px] text-slate-400">
-                        {new Date(v.created_at).toLocaleString()}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                          v.outcome === 'convinced'
-                            ? 'bg-major text-white'
-                            : v.outcome === 'follow_up'
-                            ? 'bg-minor-soft text-minor-dark'
-                            : 'bg-minor text-white'
-                        }`}
-                      >
-                        {v.outcome.replace('_', ' ')}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-slate-700">
-                      <p>{v.communication_notes}</p>
-                      {v.objection_reason && (
-                        <p className="mt-0.5 font-medium text-minor-dark">
-                          Objection: {v.objection_reason}
-                        </p>
-                      )}
-                      {v.follow_up_date && (
-                        <p className="mt-0.5 font-semibold text-major-dark">
-                          Follow-up date: {v.follow_up_date}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3 text-xs">
-                      <div className="flex flex-col items-start gap-1">
-                        {v.distance_meters !== null && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-semibold ${
-                              v.within_geofence
-                                ? 'bg-major-soft text-major-dark'
-                                : 'bg-minor-soft text-minor-dark'
-                            }`}
+                {filteredVisits.slice(0, 15).map((v) => {
+                  const mapUrl = getMapReviewUrl(v);
+                  return (
+                    <tr key={v.id} className="align-top">
+                      <td className="py-3 pr-4">
+                        <div className="font-semibold text-slate-900">{v.business_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {v.business_type} · {v.contact_name}
+                          {v.contact_phone ? ` (${v.contact_phone})` : ''}
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        {v.client_location_note ? (
+                          <p className="flex items-start gap-1 text-slate-700">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-major" />
+                            <span>{v.client_location_note}</span>
+                          </p>
+                        ) : (
+                          <span className="text-slate-400">No landmark text</span>
+                        )}
+                        {mapUrl && (
+                          <a
+                            href={mapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 rounded bg-major-soft px-2 py-0.5 text-[11px] font-semibold text-major-dark hover:bg-major hover:text-white"
                           >
-                            {formatDistance(v.distance_meters)}
-                          </span>
+                            Review Location on Map <ExternalLink className="h-3 w-3" />
+                          </a>
                         )}
-                        {v.same_spot_flag && (
-                          <span className="rounded-full bg-minor px-2 py-0.5 text-[11px] font-semibold text-white">
-                            Same-Spot GPS
-                          </span>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-slate-700">
+                        {v.rep?.full_name ?? 'Sales Rep'}
+                        <div className="text-[11px] text-slate-400">
+                          {new Date(v.created_at).toLocaleString()}
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-slate-700">
+                        <span
+                          className={`mb-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                            v.outcome === 'convinced'
+                              ? 'bg-major text-white'
+                              : v.outcome === 'follow_up'
+                              ? 'bg-minor-soft text-minor-dark'
+                              : 'bg-minor text-white'
+                          }`}
+                        >
+                          {v.outcome.replace('_', ' ')}
+                        </span>
+                        <p>{v.communication_notes}</p>
+                        {v.objection_reason && (
+                          <p className="mt-0.5 font-medium text-minor-dark">
+                            Objection: {v.objection_reason}
+                          </p>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 text-xs">
+                        <div className="flex flex-col items-start gap-1">
+                          {v.distance_meters !== null && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-semibold ${
+                                v.within_geofence
+                                  ? 'bg-major-soft text-major-dark'
+                                  : 'bg-minor-soft text-minor-dark'
+                              }`}
+                            >
+                              {formatDistance(v.distance_meters)}
+                            </span>
+                          )}
+                          {v.same_spot_flag && (
+                            <span className="rounded-full bg-minor px-2 py-0.5 text-[11px] font-semibold text-white">
+                              Same-Spot GPS
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -437,9 +532,7 @@ export default function TeamMonitorPanel({
               {filteredPerformance.map((row) => (
                 <tr key={row.rep_id}>
                   <td className="py-3 pr-4 font-semibold text-slate-900">{row.full_name}</td>
-                  <td className="py-3 pr-4 text-xs text-slate-600">
-                    {row.region_name ?? 'Unassigned'}
-                  </td>
+                  <td className="py-3 pr-4 text-xs text-slate-600">{row.region_name ?? 'Unassigned'}</td>
                   <td className="py-3 pr-4 text-slate-700">
                     {row.checkins_30d}{' '}
                     <span className="text-xs text-slate-500">({row.in_geofence_30d} in range)</span>
