@@ -1,26 +1,18 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme {
+  /* MAJOR COLOR: EthSwitch Green */
+  --color-major: #007A3D;
+  --color-major-dark: #005C2E;
+  --color-major-soft: #E6F4EC;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* MINOR COLOR: EthSwitch Gold */
+  --color-minor: #D97706;
+  --color-minor-dark: #B45309;
+  --color-minor-soft: #FEF3C7;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #F8FAFC;
+  color: #0F172A;
 }
