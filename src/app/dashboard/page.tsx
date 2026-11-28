@@ -7,6 +7,7 @@ import AttendancePanel from '@/components/AttendancePanel';
 import MerchantWorkspace from '@/components/MerchantWorkspace';
 import TeamMonitorPanel from '@/components/TeamMonitorPanel';
 import type {
+  LocationRecord,
   MerchantRecord,
   Profile,
   RepLatestStatus,
@@ -20,13 +21,17 @@ export default function DashboardPage() {
   const [merchants, setMerchants] = useState<MerchantRecord[]>([]);
   const [latestStatuses, setLatestStatuses] = useState<RepLatestStatus[]>([]);
   const [performance, setPerformance] = useState<RepPerformance[]>([]);
+  const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoadError(null);
     const supabase = createClient();
-    const { data: { user }, error: userErr } = await supabase.auth.getUser();
+    const {
+      data: { user },
+      error: userErr,
+    } = await supabase.auth.getUser();
 
     if (userErr || !user) {
       setLoadError(userErr?.message ?? 'Session expired. Please sign out and sign in again.');
@@ -64,12 +69,14 @@ export default function DashboardPage() {
         .limit(15);
       setHistory((statusRows ?? []) as StatusHistoryRecord[]);
     } else {
-      const [{ data: statusView }, { data: perfView }] = await Promise.all([
+      const [{ data: statusView }, { data: perfView }, { data: locationRows }] = await Promise.all([
         supabase.from('v_rep_latest_status').select('*').order('full_name'),
         supabase.from('v_rep_performance').select('*').order('approved_count', { ascending: false }),
+        supabase.from('locations').select('*').eq('is_active', true).order('region_name').order('name'),
       ]);
       setLatestStatuses((statusView ?? []) as RepLatestStatus[]);
       setPerformance((perfView ?? []) as RepPerformance[]);
+      setLocations((locationRows ?? []) as LocationRecord[]);
     }
 
     setLoading(false);
@@ -105,14 +112,25 @@ export default function DashboardPage() {
 
       {profile.role === 'sales_supervisor' && (
         <>
-          <TeamMonitorPanel title="Supervised Team" latestStatuses={latestStatuses} performance={performance} />
+          <TeamMonitorPanel
+            title="Supervised Team"
+            latestStatuses={latestStatuses}
+            performance={performance}
+          />
           <MerchantWorkspace profile={profile} merchants={merchants} onUpdated={loadData} />
         </>
       )}
 
       {profile.role === 'bd_manager' && (
         <>
-          <TeamMonitorPanel title="All EthSwitch Zones & Reps" latestStatuses={latestStatuses} performance={performance} />
+          <TeamMonitorPanel
+            title="All EthSwitch Zones & Reps"
+            latestStatuses={latestStatuses}
+            performance={performance}
+            locations={locations}
+            canAssignZone={true}
+            onUpdated={loadData}
+          />
           <MerchantWorkspace profile={profile} merchants={merchants} onUpdated={loadData} />
         </>
       )}

@@ -43,6 +43,7 @@ export interface RepLatestStatus {
   rep_id: string;
   full_name: string;
   email: string;
+  assigned_location_id: string | null;
   assigned_location_name: string | null;
   region_name: string | null;
   assigned_radius_meters: number | null;

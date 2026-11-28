@@ -4,7 +4,12 @@ import { useState } from 'react';
 import { MapPin, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { APP_CONFIG } from '@/lib/config';
-import { captureCurrentPosition, haversineMeters } from '@/lib/geo';
+import {
+  captureCurrentPosition,
+  formatDistance,
+  formatRadius,
+  haversineMeters,
+} from '@/lib/geo';
 import { enqueueFieldEvent } from '@/lib/offline-queue';
 import type { Profile, RepStatus, StatusHistoryRecord } from '@/types/database';
 
@@ -27,6 +32,7 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
   const [feedback, setFeedback] = useState<{ kind: 'major' | 'minor'; text: string } | null>(null);
 
   const latest = recentHistory[0] ?? null;
+  const isAddis = profile.locations?.region_name === 'Addis Ababa';
 
   async function recordStatus(status: RepStatus) {
     setBusyStatus(status);
@@ -61,12 +67,20 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
 
     if (!navigator.onLine) {
       await enqueueFieldEvent({
-        clientEventId, status, recordedAt,
-        latitude: lat, longitude: lng, accuracyMeters: accuracy,
-        locationVerified, notes: notes.trim() || null,
+        clientEventId,
+        status,
+        recordedAt,
+        latitude: lat,
+        longitude: lng,
+        accuracyMeters: accuracy,
+        locationVerified,
+        notes: notes.trim() || null,
       });
       setNotes('');
-      setFeedback({ kind: 'minor', text: `Saved "${status.replace('_', ' ')}" offline. Auto-syncs when online.` });
+      setFeedback({
+        kind: 'minor',
+        text: `Saved "${status.replace('_', ' ')}" offline. Auto-syncs when online.`,
+      });
       setBusyStatus(null);
       return;
     }
@@ -85,11 +99,19 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
 
     if (error) {
       await enqueueFieldEvent({
-        clientEventId, status, recordedAt,
-        latitude: lat, longitude: lng, accuracyMeters: accuracy,
-        locationVerified, notes: notes.trim() || null,
+        clientEventId,
+        status,
+        recordedAt,
+        latitude: lat,
+        longitude: lng,
+        accuracyMeters: accuracy,
+        locationVerified,
+        notes: notes.trim() || null,
       });
-      setFeedback({ kind: 'minor', text: `Weak connection (${error.message}). Queued safely on device.` });
+      setFeedback({
+        kind: 'minor',
+        text: `Weak connection (${error.message}). Queued safely on device.`,
+      });
       setBusyStatus(null);
       return;
     }
@@ -99,15 +121,15 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
     const within = result?.within_geofence;
 
     setNotes('');
-    if (within === false && profile.locations) {
+    if (within === false && profile.locations && dist !== null) {
       setFeedback({
         kind: 'minor',
-        text: `Recorded "${status.replace('_', ' ')}", but you are ${dist}m from ${profile.locations.name} (limit ${profile.locations.radius_meters}m). Flagged for review.`,
+        text: `Recorded "${status.replace('_', ' ')}", but you are ${formatDistance(dist)} from ${profile.locations.name} (limit ${formatRadius(profile.locations.radius_meters)}). Flagged for supervisor review.`,
       });
     } else {
       setFeedback({
         kind: 'major',
-        text: `Recorded "${status.replace('_', ' ')}"${dist !== null ? ` (${dist}m from assigned zone)` : ''}.`,
+        text: `Recorded "${status.replace('_', ' ')}"${dist !== null ? ` (${formatDistance(dist)} from assigned zone — In range)` : ''}.`,
       });
     }
 
@@ -120,15 +142,24 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Daily Attendance & Field Status</h2>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
             <MapPin className="h-4 w-4 text-major" />
-            Assigned Zone:{' '}
+            <span>Assigned Territory:</span>
             <strong className="text-slate-900">
               {profile.locations
-                ? `${profile.locations.name} (${profile.locations.radius_meters}m radius)`
+                ? `${profile.locations.region_name} — ${profile.locations.name} (${formatRadius(profile.locations.radius_meters)} radius)`
                 : 'Unassigned'}
             </strong>
-          </p>
+            {profile.locations && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  isAddis ? 'bg-major-soft text-major-dark' : 'bg-minor-soft text-minor-dark'
+                }`}
+              >
+                {isAddis ? 'Addis Ababa' : 'Regional'}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="rounded-lg border border-major/20 bg-major-soft px-3.5 py-2 text-right">
@@ -140,14 +171,14 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
       </div>
 
       <p className="mt-3 text-xs text-slate-500">
-        Location is captured only when you press a button below—no background tracking.
+        Location is captured only when you press a button below—no background tracking. Supports Addis Ababa zones (5 km) and regional territories up to 1,600 km.
       </p>
 
       <input
         type="text"
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
-        placeholder="Optional note (e.g., onboarding ETHQR merchants near Bole)"
+        placeholder="Optional note (e.g., onboarding ETHQR merchants in Bahir Dar / Bole)"
         className="mt-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-major focus:outline-none"
       />
 
@@ -194,6 +225,11 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
                     {item.status.replace('_', ' ')}
                   </span>
                   {item.notes && <span className="ml-2 text-xs text-slate-500">— {item.notes}</span>}
+                  {item.latitude !== null && item.longitude !== null && (
+                    <span className="ml-2 font-mono text-[11px] text-slate-400">
+                      ({item.latitude.toFixed(4)}, {item.longitude.toFixed(4)})
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-500">
                   {item.distance_meters !== null && (
@@ -204,7 +240,7 @@ export default function AttendancePanel({ profile, recentHistory, onEventRecorde
                           : 'bg-minor-soft text-minor-dark'
                       }`}
                     >
-                      {Math.round(item.distance_meters)}m
+                      {formatDistance(item.distance_meters)}
                     </span>
                   )}
                   <span>{new Date(item.recorded_at).toLocaleString()}</span>
