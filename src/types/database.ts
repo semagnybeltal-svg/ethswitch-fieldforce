@@ -4,12 +4,14 @@ export type AttendanceReviewStatus = 'pending' | 'approved' | 'flagged';
 export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
 export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
+export type VideoCallStatus = 'ringing' | 'active' | 'ended' | 'declined' | 'cancelled';
 export type NotificationType =
   | 'attendance_alert'
   | 'visit_report'
   | 'field_issue'
   | 'issue_update'
-  | 'merchant_decision';
+  | 'merchant_decision'
+  | 'video_call';
 
 export interface LocationRecord {
   id: string;
@@ -132,6 +134,24 @@ export interface FieldIssueRecord {
   created_at: string;
   updated_at: string;
   rep?: { full_name: string; email: string } | null;
+}
+
+export interface VideoCallRecord {
+  id: string;
+  rep_id: string;
+  answered_by: string | null;
+  topic: string;
+  priority: IssuePriority;
+  status: VideoCallStatus;
+  decline_note: string | null;
+  resolution_note: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | null;
+  created_at: string;
+  updated_at: string;
+  rep?: { full_name: string; email: string } | null;
+  answerer?: { full_name: string; email: string } | null;
 }
 
 export interface NotificationRecord {
