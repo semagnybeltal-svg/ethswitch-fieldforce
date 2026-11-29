@@ -14,10 +14,14 @@ export const metadata: Metadata = {
     icon: '/ethswitch-logo.png',
     apple: '/ethswitch-logo.png',
   },
+  other: {
+    'color-scheme': 'light only',
+  },
 };
 
 export const viewport: Viewport = {
   themeColor: '#131826',
+  colorScheme: 'light',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -29,8 +33,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-major antialiased">
+    <html lang="en" className="light">
+      <body className="min-h-screen bg-[#F4F6FA] text-major antialiased">
         {children}
       </body>
     </html>

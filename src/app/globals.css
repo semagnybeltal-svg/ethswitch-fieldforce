@@ -12,13 +12,17 @@
   --color-minor-soft: #FFF1E6;
 }
 
-html {
-  -webkit-tap-highlight-color: transparent;
+:root {
+  color-scheme: light only;
 }
 
+html,
 body {
-  background-color: #F8FAFC;
+  color-scheme: light only;
+  background-color: #F4F6FA;
   color: #131826;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -26,7 +30,7 @@ a {
   touch-action: manipulation;
 }
 
-/* Prevent iOS Safari & Android browsers from auto-zooming on inputs */
+/* Prevent mobile browsers from auto-zooming on inputs */
 @media (max-width: 767px) {
   input,
   select,

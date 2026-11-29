@@ -11,11 +11,12 @@ import type {
 } from '@/types/database';
 
 type PeriodKey = 'daily' | 'weekly' | 'monthly';
+type RangeDays = 7 | 14;
 
-function getLast14EthiopiaDays(): string[] {
+function getLastNEthiopiaDays(count: number): string[] {
   const days: string[] = [];
   const now = new Date();
-  for (let i = 13; i >= 0; i--) {
+  for (let i = count - 1; i >= 0; i--) {
     const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
     days.push(getEthiopiaDateISO(d));
   }
@@ -34,10 +35,11 @@ export default function PerformanceCharts({
   role: UserRole;
 }) {
   const [period, setPeriod] = useState<PeriodKey>('daily');
+  const [rangeDays, setRangeDays] = useState<RangeDays>(7);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   const dailySeries = useMemo(() => {
-    const days = getLast14EthiopiaDays();
+    const days = getLastNEthiopiaDays(rangeDays);
     const map = new Map<string, { pitches: number; convinced: number }>();
     days.forEach((d) => map.set(d, { pitches: 0, convinced: 0 }));
 
@@ -54,7 +56,7 @@ export default function PerformanceCharts({
       label: date.slice(5),
       ...(map.get(date) ?? { pitches: 0, convinced: 0 }),
     }));
-  }, [trendRows]);
+  }, [trendRows, rangeDays]);
 
   const maxDailyVal = Math.max(4, ...dailySeries.map((d) => d.pitches));
   const activeDay =
@@ -103,10 +105,10 @@ export default function PerformanceCharts({
     });
   }, [targetPerformance, period]);
 
-  const chartWidth = 640;
-  const chartHeight = 200;
-  const padX = 28;
-  const padY = 20;
+  const chartWidth = rangeDays === 7 ? 380 : 640;
+  const chartHeight = 180;
+  const padX = 24;
+  const padY = 18;
   const innerW = chartWidth - padX * 2;
   const innerH = chartHeight - padY * 2;
   const stepX = innerW / dailySeries.length;
@@ -120,41 +122,58 @@ export default function PerformanceCharts({
     .join(' ');
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      {/* Graph 1: 14-Day Sales Activity & Conversion Trend */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+    <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+      {/* Graph 1: Sales Activity & Conversion Trend */}
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 lg:col-span-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-2 text-base font-bold text-major">
-              <TrendingUp className="h-5 w-5 text-minor" />
-              {role === 'sales_rep'
-                ? 'My 14-Day Sales Progress Graph'
-                : '14-Day Sales Performance Progress'}
+              <TrendingUp className="h-5 w-5 shrink-0 text-minor" />
+              <span>
+                {role === 'sales_rep'
+                  ? 'My Sales Progress Graph'
+                  : 'Sales Performance Progress'}
+              </span>
             </h2>
-            <p className="text-xs text-slate-500">
-              Navy bars = Total Merchant Visits · Orange line = Convinced Merchants. Tap any day to inspect.
+            <p className="mt-0.5 text-xs text-slate-500">
+              Navy bars = Visits · Orange line = Convinced. Tap any day to inspect.
             </p>
           </div>
 
-          {activeDay && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-major-soft/60 px-3 py-1.5 text-xs">
-              <span className="font-bold text-major">{activeDay.date}</span>
-              <span className="text-major">
-                Visits: <strong>{activeDay.pitches}</strong>
-              </span>
-              <span className="text-minor-dark">
-                Convinced: <strong>{activeDay.convinced}</strong>
-              </span>
-            </div>
-          )}
+          <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+            {([7, 14] as RangeDays[]).map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setRangeDays(n)}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  rangeDays === n ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
+                }`}
+              >
+                {n}D
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        {activeDay && (
+          <div className="mt-3 inline-flex flex-wrap items-center gap-3 rounded-xl border border-major/15 bg-major-soft/70 px-3 py-1.5 text-xs">
+            <span className="font-bold text-major">{activeDay.date}</span>
+            <span className="text-major">
+              Visits: <strong>{activeDay.pitches}</strong>
+            </span>
+            <span className="text-minor-dark">
+              Convinced: <strong>{activeDay.convinced}</strong>
+            </span>
+          </div>
+        )}
+
+        <div className="mt-3 w-full overflow-x-auto">
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight + 24}`}
-            className="h-56 w-full min-w-[520px]"
+            className={rangeDays === 7 ? 'h-48 w-full' : 'h-52 w-full min-w-[500px]'}
             role="img"
-            aria-label="14-Day Sales Performance Graph"
+            aria-label="Sales Performance Graph"
           >
             {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
               const y = padY + innerH - ratio * innerH;
@@ -169,7 +188,7 @@ export default function PerformanceCharts({
                     stroke="#E2E8F0"
                     strokeDasharray="3 3"
                   />
-                  <text x={4} y={y + 4} fontSize="10" fill="#64748B">
+                  <text x={2} y={y + 4} fontSize="10" fill="#64748B">
                     {val}
                   </text>
                 </g>
@@ -177,7 +196,7 @@ export default function PerformanceCharts({
             })}
 
             {dailySeries.map((d, i) => {
-              const barW = Math.max(12, stepX * 0.52);
+              const barW = Math.min(26, Math.max(12, stepX * 0.5));
               const barH = (d.pitches / maxDailyVal) * innerH;
               const x = padX + i * stepX + (stepX - barW) / 2;
               const y = padY + innerH - barH;
@@ -194,10 +213,22 @@ export default function PerformanceCharts({
                     x={x}
                     y={y}
                     width={barW}
-                    height={Math.max(2, barH)}
-                    rx={4}
-                    fill={isSelected ? '#131826' : '#131826CC'}
+                    height={Math.max(3, barH)}
+                    rx={5}
+                    fill={isSelected ? '#131826' : '#131826B8'}
                   />
+                  {d.pitches > 0 && (
+                    <text
+                      x={x + barW / 2}
+                      y={Math.max(12, y - 4)}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="700"
+                      fill="#131826"
+                    >
+                      {d.pitches}
+                    </text>
+                  )}
                   <text
                     x={x + barW / 2}
                     y={chartHeight + 12}
@@ -244,29 +275,29 @@ export default function PerformanceCharts({
       </section>
 
       {/* Graph 2: Merchant Persuasion Outcomes */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4">
           <h2 className="flex items-center gap-2 text-base font-bold text-major">
-            <PieChart className="h-4 w-4 text-minor" /> Merchant Persuasion Breakdown
+            <PieChart className="h-4 w-4 shrink-0 text-minor" /> Merchant Persuasion Breakdown
           </h2>
-          <p className="text-xs text-slate-500">
-            Distribution of communication outcomes and verified field territory visits.
+          <p className="mt-0.5 text-xs text-slate-500">
+            Communication outcomes and verified territory visits.
           </p>
         </div>
 
         <div className="space-y-3">
           {outcomeSteps.map((step) => (
             <div key={step.label}>
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-major">{step.label}</span>
-                <span className="text-slate-600">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <span className="truncate text-major">{step.label}</span>
+                <span className="shrink-0 text-slate-600">
                   <strong className="text-major">{step.count}</strong> ({step.pct}%)
                 </span>
               </div>
-              <div className="mt-1 h-3 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
                   className={`h-full rounded-full transition-all ${step.color}`}
-                  style={{ width: `${Math.max(step.count > 0 ? 4 : 0, step.pct)}%` }}
+                  style={{ width: `${Math.max(step.count > 0 ? 5 : 0, step.pct)}%` }}
                 />
               </div>
             </div>
@@ -275,14 +306,14 @@ export default function PerformanceCharts({
       </section>
 
       {/* Graph 3: Sales Target Achievement Progress Graph */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-major">
-              <BarChart3 className="h-4 w-4 text-minor" />
-              {role === 'sales_rep' ? 'My Target Progress' : 'Target Achievement by Sales Rep'}
+              <BarChart3 className="h-4 w-4 shrink-0 text-minor" />
+              {role === 'sales_rep' ? 'My Target Progress' : 'Target Achievement by Rep'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500">
               Navy = On Track (70%+) · Orange = Needs Coaching.
             </p>
           </div>
@@ -310,7 +341,7 @@ export default function PerformanceCharts({
             {repBars.slice(0, 8).map((bar) => (
               <div key={bar.id}>
                 <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <div className="truncate">
+                  <div className="min-w-0 truncate">
                     <span className="font-bold text-major">{bar.name}</span>
                     <span className="ml-1.5 text-[11px] text-slate-400">({bar.region})</span>
                   </div>
@@ -321,12 +352,12 @@ export default function PerformanceCharts({
                     </span>
                   </span>
                 </div>
-                <div className="mt-1 h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
                     className={`h-full rounded-full transition-all ${
                       bar.pct >= 70 ? 'bg-major' : 'bg-minor'
                     }`}
-                    style={{ width: `${Math.max(bar.done > 0 ? 4 : 0, bar.pct)}%` }}
+                    style={{ width: `${Math.max(bar.done > 0 ? 5 : 0, bar.pct)}%` }}
                   />
                 </div>
               </div>

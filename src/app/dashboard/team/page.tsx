@@ -111,7 +111,7 @@ export default function TeamControlPage() {
 
   if (!profile || profile.role === 'sales_rep') {
     return (
-      <div className="mx-auto max-w-lg rounded-xl border border-minor bg-white p-6 text-center shadow-sm">
+      <div className="mx-auto max-w-lg rounded-2xl border border-minor bg-white p-6 text-center shadow-sm">
         <p className="font-bold text-major">Supervisor & BD Manager Area</p>
         <p className="mt-1 text-sm text-slate-600">
           This page is restricted to Sales Supervisors and the Business Development Manager.
@@ -220,28 +220,29 @@ export default function TeamControlPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {isBdManager && (
         <>
-          <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="flex items-center gap-2 text-lg font-bold text-major">
-              <UserPlus className="h-5 w-5 text-minor" />
+          {/* 1. Onboard New Staff Email Form (Mobile-Safe Width) */}
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
+            <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
+              <UserPlus className="h-5 w-5 shrink-0 text-minor" />
               Onboard New Sales Rep or Supervisor (Email Login)
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Register a staff email here, assign their Sales Supervisor and EthSwitch zone, then share their activation link so they can create their password and sign in.
+              Register a staff email, assign their Sales Supervisor and zone, then share their activation link.
             </p>
 
             <form
               onSubmit={handleCreateInvite}
-              className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4"
+              className="mt-4 grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-4"
             >
               <input
                 required
                 value={invName}
                 onChange={(e) => setInvName(e.target.value)}
                 placeholder="Full Name *"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+                className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-major focus:border-minor focus:outline-none"
               />
               <input
                 required
@@ -249,12 +250,12 @@ export default function TeamControlPage() {
                 value={invEmail}
                 onChange={(e) => setInvEmail(e.target.value)}
                 placeholder="Staff Email Address *"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+                className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-major focus:border-minor focus:outline-none"
               />
               <select
                 value={invRole}
                 onChange={(e) => setInvRole(e.target.value as UserRole)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+                className="min-w-0 w-full max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-major focus:border-minor focus:outline-none"
               >
                 <option value="sales_rep">Sales Representative</option>
                 <option value="sales_supervisor">Sales Supervisor</option>
@@ -265,12 +266,12 @@ export default function TeamControlPage() {
                 disabled={invRole !== 'sales_rep'}
                 value={invSupervisorId}
                 onChange={(e) => setInvSupervisorId(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none disabled:opacity-50"
+                className="min-w-0 w-full max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-major focus:border-minor focus:outline-none disabled:opacity-50"
               >
                 <option value="">Assign Sales Supervisor...</option>
                 {supervisors.map((sup) => (
                   <option key={sup.id} value={sup.id}>
-                    {sup.full_name} ({sup.email})
+                    {sup.full_name}
                   </option>
                 ))}
               </select>
@@ -278,10 +279,10 @@ export default function TeamControlPage() {
               <select
                 value={invLocationId}
                 onChange={(e) => setInvLocationId(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none sm:col-span-2"
+                className="min-w-0 w-full max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-major focus:border-minor focus:outline-none sm:col-span-2"
               >
                 <option value="">Assign EthSwitch Zone / Territory...</option>
-                <optgroup label="Addis Ababa (5 km radius)">
+                <optgroup label="Addis Ababa (5 km)">
                   {addisLocations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.name} ({formatRadius(loc.radius_meters)})
@@ -291,44 +292,56 @@ export default function TeamControlPage() {
                 <optgroup label="Regional Hubs (25 km – 1,600 km)">
                   {regionalLocations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
-                      {loc.region_name} — {loc.name} ({formatRadius(loc.radius_meters)})
+                      {loc.region_name} — {loc.name}
                     </option>
                   ))}
                 </optgroup>
               </select>
 
-              <div className="grid grid-cols-3 gap-1.5 sm:col-span-2">
-                <input
-                  value={invDaily}
-                  onChange={(e) => setInvDaily(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Daily Visit Target"
-                  placeholder="Daily"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
-                />
-                <input
-                  value={invWeekly}
-                  onChange={(e) => setInvWeekly(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Weekly Visit Target"
-                  placeholder="Weekly"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
-                />
-                <input
-                  value={invMonthly}
-                  onChange={(e) => setInvMonthly(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Monthly Visit Target"
-                  placeholder="Monthly"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
-                />
+              <div className="grid min-w-0 grid-cols-3 gap-2 sm:col-span-2">
+                <div className="min-w-0">
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                    Daily
+                  </label>
+                  <input
+                    inputMode="numeric"
+                    value={invDaily}
+                    onChange={(e) => setInvDaily(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                    Weekly
+                  </label>
+                  <input
+                    inputMode="numeric"
+                    value={invWeekly}
+                    onChange={(e) => setInvWeekly(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                    Monthly
+                  </label>
+                  <input
+                    inputMode="numeric"
+                    value={invMonthly}
+                    onChange={(e) => setInvMonthly(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                  />
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
+              <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between lg:col-span-4">
                 <span className="text-[11px] text-slate-500">
-                  Targets (left to right): Daily Visits · Weekly Visits · Monthly Visits
+                  Targets set above apply to Daily, Weekly, and Monthly merchant visits.
                 </span>
                 <button
                   type="submit"
                   disabled={invSaving}
-                  className="rounded-lg bg-minor px-5 py-2 text-xs font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
+                  className="min-h-[46px] w-full rounded-xl bg-minor px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-minor-dark disabled:opacity-50 sm:w-auto"
                 >
                   {invSaving ? 'Saving...' : 'Authorize Staff Email'}
                 </button>
@@ -336,76 +349,309 @@ export default function TeamControlPage() {
             </form>
 
             {invFeedback && (
-              <p className="mt-3 rounded-lg bg-major-soft px-3 py-2 text-xs font-semibold text-major">
+              <p className="mt-3 rounded-xl bg-major-soft px-3.5 py-2.5 text-xs font-semibold text-major">
                 {invFeedback}
               </p>
             )}
 
             {invitations.length > 0 && (
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 uppercase text-slate-500">
-                    <tr>
-                      <th className="py-2 pr-3">Staff Member</th>
-                      <th className="py-2 pr-3">Role</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2">Activation Link</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {invitations.map((inv) => (
-                      <tr key={inv.id}>
-                        <td className="py-2.5 pr-3">
-                          <div className="font-semibold text-major">{inv.full_name}</div>
-                          <div className="text-slate-500">{inv.email}</div>
-                        </td>
-                        <td className="py-2.5 pr-3 capitalize">{inv.role.replace('_', ' ')}</td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-semibold capitalize ${
-                              inv.status === 'activated'
-                                ? 'bg-major-soft text-major'
-                                : 'bg-minor-soft text-minor-dark'
-                            }`}
-                          >
-                            {inv.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyInviteLink(inv)}
-                            className="inline-flex items-center gap-1 rounded bg-major px-2.5 py-1 font-semibold text-white hover:bg-major-dark"
-                          >
-                            {copiedId === inv.id ? (
-                              <>
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Copied Link
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" /> Copy Login Activation Link
-                              </>
-                            )}
-                          </button>
-                        </td>
+              <div className="mt-4">
+                {/* Mobile Cards for Invitations */}
+                <div className="space-y-2.5 md:hidden">
+                  {invitations.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-major">{inv.full_name}</p>
+                          <p className="truncate text-xs text-slate-500">{inv.email}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            inv.status === 'activated'
+                              ? 'bg-major-soft text-major'
+                              : 'bg-minor-soft text-minor-dark'
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium capitalize text-slate-600">
+                          {inv.role.replace('_', ' ')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyInviteLink(inv)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-major px-3 py-1.5 text-xs font-semibold text-white hover:bg-major-dark"
+                        >
+                          {copiedId === inv.id ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Copied Link
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" /> Copy Activation Link
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table for Invitations */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Staff Member</th>
+                        <th className="py-2 pr-3">Role</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2">Activation Link</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {invitations.map((inv) => (
+                        <tr key={inv.id}>
+                          <td className="py-2.5 pr-3">
+                            <div className="font-semibold text-major">{inv.full_name}</div>
+                            <div className="text-slate-500">{inv.email}</div>
+                          </td>
+                          <td className="py-2.5 pr-3 capitalize">{inv.role.replace('_', ' ')}</td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-semibold capitalize ${
+                                inv.status === 'activated'
+                                  ? 'bg-major-soft text-major'
+                                  : 'bg-minor-soft text-minor-dark'
+                              }`}
+                            >
+                              {inv.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyInviteLink(inv)}
+                              className="inline-flex items-center gap-1 rounded bg-major px-2.5 py-1 font-semibold text-white hover:bg-major-dark"
+                            >
+                              {copiedId === inv.id ? (
+                                <>
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Copied Link
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" /> Copy Login Activation Link
+                                </>
+                              )}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="flex items-center gap-2 text-lg font-bold text-major">
-              <Shield className="h-5 w-5 text-minor" />
+          {/* 2. BD Manager Master Control (Mobile Cards + Desktop Table) */}
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
+            <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
+              <Shield className="h-5 w-5 shrink-0 text-minor" />
               BD Manager Master Control (Roles, Supervisors, Zones & Targets)
             </h2>
             <p className="mt-1 text-xs text-slate-500">
               Assign every individual sales rep to their Sales Supervisor, update territories, and fine-tune targets.
             </p>
 
-            <div className="mt-4 overflow-x-auto">
+            {/* Mobile Stacked Control Cards (Zero Sideways Scrolling) */}
+            <div className="mt-4 space-y-3 md:hidden">
+              {allProfiles.map((p) => {
+                const draft = edits[p.id] ?? {};
+                const currentRole = draft.role ?? p.role;
+                const currentSup =
+                  draft.supervisor_id !== undefined ? draft.supervisor_id : p.supervisor_id;
+                const currentLoc =
+                  draft.assigned_location_id !== undefined
+                    ? draft.assigned_location_id
+                    : p.assigned_location_id;
+                const dirty = Boolean(edits[p.id]);
+
+                return (
+                  <div
+                    key={p.id}
+                    className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-major">{p.full_name}</p>
+                      <p className="truncate text-xs text-slate-500">{p.email}</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                          Role
+                        </label>
+                        <select
+                          value={currentRole}
+                          onChange={(e) =>
+                            setEdits((prev) => ({
+                              ...prev,
+                              [p.id]: { ...prev[p.id], role: e.target.value as UserRole },
+                            }))
+                          }
+                          className="min-w-0 w-full max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-major"
+                        >
+                          <option value="sales_rep">Sales Rep</option>
+                          <option value="sales_supervisor">Supervisor</option>
+                          <option value="bd_manager">BD Manager</option>
+                        </select>
+                      </div>
+
+                      {currentRole === 'sales_rep' && (
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                            Sales Supervisor
+                          </label>
+                          <select
+                            value={currentSup ?? ''}
+                            onChange={(e) =>
+                              setEdits((prev) => ({
+                                ...prev,
+                                [p.id]: { ...prev[p.id], supervisor_id: e.target.value || null },
+                              }))
+                            }
+                            className="min-w-0 w-full max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-major"
+                          >
+                            <option value="">Unassigned</option>
+                            {supervisors.map((sup) => (
+                              <option key={sup.id} value={sup.id}>
+                                {sup.full_name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                          Assigned Zone
+                        </label>
+                        <select
+                          value={currentLoc ?? ''}
+                          onChange={(e) =>
+                            setEdits((prev) => ({
+                              ...prev,
+                              [p.id]: {
+                                ...prev[p.id],
+                                assigned_location_id: e.target.value || null,
+                              },
+                            }))
+                          }
+                          className="min-w-0 w-full max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-major"
+                        >
+                          <option value="">Unassigned</option>
+                          <optgroup label="Addis Ababa">
+                            {addisLocations.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {loc.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Regions">
+                            {regionalLocations.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {loc.region_name} — {loc.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                            Day
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.daily_visit_target ?? p.daily_visit_target}
+                            onChange={(e) =>
+                              setEdits((prev) => ({
+                                ...prev,
+                                [p.id]: {
+                                  ...prev[p.id],
+                                  daily_visit_target: parseInt(e.target.value, 10) || 0,
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                            Week
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.weekly_visit_target ?? p.weekly_visit_target}
+                            onChange={(e) =>
+                              setEdits((prev) => ({
+                                ...prev,
+                                [p.id]: {
+                                  ...prev[p.id],
+                                  weekly_visit_target: parseInt(e.target.value, 10) || 0,
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                            Month
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.monthly_visit_target ?? p.monthly_visit_target}
+                            onChange={(e) =>
+                              setEdits((prev) => ({
+                                ...prev,
+                                [p.id]: {
+                                  ...prev[p.id],
+                                  monthly_visit_target: parseInt(e.target.value, 10) || 0,
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-semibold text-major"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!dirty || savingUserId === p.id}
+                      onClick={() => void handleSaveProfile(p)}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-major px-4 py-2 text-xs font-bold text-white hover:bg-major-dark disabled:opacity-35"
+                    >
+                      <Save className="h-4 w-4" />
+                      {savingUserId === p.id ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 uppercase text-slate-500">
                   <tr>

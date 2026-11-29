@@ -9,8 +9,8 @@ import OfflineSyncBanner from '@/components/OfflineSyncBanner';
 import type { UserRole } from '@/types/database';
 
 const ROLE_LABELS: Record<string, string> = {
-  sales_rep: 'Sales Representative',
-  sales_supervisor: 'Sales Supervisor',
+  sales_rep: 'Sales Rep',
+  sales_supervisor: 'Supervisor',
   bd_manager: 'BD Manager',
 };
 
@@ -37,15 +37,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const role = (profile?.role ?? 'sales_rep') as UserRole;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F6FA]">
       <header className="sticky top-0 z-30 border-b-2 border-minor bg-white shadow-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <Link href="/dashboard" className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/dashboard"
+              className="flex shrink-0 items-center gap-2 rounded-lg bg-white px-1.5 py-0.5"
+            >
               <img
                 src="/ethswitch-logo.png"
                 alt="EthSwitch Logo"
-                className="h-9 w-auto object-contain sm:h-10"
+                className="h-8 w-auto object-contain sm:h-9"
               />
               <span className="hidden items-center border-l border-slate-200 pl-2.5 sm:inline-flex">
                 <span className="text-sm font-extrabold tracking-tight text-major">
@@ -54,21 +57,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </span>
             </Link>
             {profile && (
-              <span className="truncate rounded-full bg-minor px-2.5 py-0.5 text-[11px] font-semibold text-white sm:text-xs">
+              <span className="truncate rounded-full bg-minor px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
                 {ROLE_LABELS[profile.role] ?? profile.role}
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <NotificationBell />
-            <span className="hidden text-sm font-medium text-major md:inline">
+            <span className="hidden text-sm font-semibold text-major md:inline">
               {profile?.full_name ?? user.email}
             </span>
             <form action={signOut}>
               <button
                 type="submit"
-                className="min-h-[40px] rounded-lg border border-major/30 px-3 py-1.5 text-xs font-semibold text-major hover:bg-major hover:text-white"
+                className="min-h-[40px] rounded-lg border border-major/25 bg-major-soft/50 px-3 py-1.5 text-xs font-bold text-major hover:bg-major hover:text-white"
               >
                 Sign Out
               </button>
@@ -80,7 +83,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <PwaInstallBanner />
       <DashboardNav role={role} />
 
-      <main className="mx-auto max-w-6xl px-3 pt-5 pb-24 sm:px-4 md:py-6 md:pb-8">
+      <main className="mx-auto w-full max-w-6xl overflow-x-clip px-3 pt-4 pb-24 sm:px-4 md:py-6 md:pb-8">
         <OfflineSyncBanner />
         {children}
       </main>

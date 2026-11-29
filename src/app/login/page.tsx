@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
 type AuthMode = 'signin' | 'activate' | 'reset';
@@ -13,6 +14,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -124,135 +127,186 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 border-t-4 border-t-minor bg-white p-8 shadow-md">
-        <div className="flex flex-col items-center text-center">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-major via-major to-[#1D263E] px-4 py-8">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl">
+        {/* Crisp Brand Header Strip */}
+        <div className="border-b-4 border-minor bg-white px-6 pt-7 pb-5 text-center">
           <img
             src="/ethswitch-logo.png"
             alt="EthSwitch Logo"
-            className="h-16 w-auto object-contain"
+            className="mx-auto h-14 w-auto object-contain"
           />
-          <h1 className="mt-4 text-xl font-bold text-major">EthSwitch FieldForce Portal</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className="mt-3 text-xl font-extrabold tracking-tight text-major">
+            EthSwitch <span className="text-minor">FieldForce</span>
+          </h1>
+          <p className="mt-1 text-xs text-slate-500 sm:text-sm">
             {mode === 'signin'
               ? 'Sign in with your authorized staff email.'
               : mode === 'activate'
-              ? 'First time here? Create a password for your authorized email.'
+              ? 'First time here? Set a password for your authorized email.'
               : 'Enter your staff email to receive a password reset link.'}
           </p>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-1 rounded-lg bg-major-soft p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('signin');
-              setError(null);
-              setInfo(null);
-            }}
-            className={`rounded-md py-2 transition ${
-              mode === 'signin' ? 'bg-major text-white' : 'text-major hover:bg-white/60'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('activate');
-              setError(null);
-              setInfo(null);
-            }}
-            className={`rounded-md py-2 transition ${
-              mode === 'activate' ? 'bg-minor text-white' : 'text-major hover:bg-white/60'
-            }`}
-          >
-            First-Time Activation
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-major">Staff Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
-              placeholder="name@ethswitch.com"
-            />
+        <div className="p-6">
+          {/* Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-major-soft p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`min-h-[40px] rounded-lg py-2 transition ${
+                mode === 'signin'
+                  ? 'bg-major text-white shadow-sm'
+                  : 'text-major hover:bg-white/70'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('activate');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`min-h-[40px] rounded-lg py-2 transition ${
+                mode === 'activate'
+                  ? 'bg-minor text-white shadow-sm'
+                  : 'text-major hover:bg-white/70'
+              }`}
+            >
+              First-Time Activation
+            </button>
           </div>
 
-          {mode !== 'reset' && (
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            {/* Email Input */}
             <div>
-              <label className="block text-sm font-medium text-major">
-                {mode === 'activate' ? 'Create Password (min 8 chars)' : 'Password'}
+              <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                Staff Email
               </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
-                placeholder="••••••••"
-              />
+              <div className="relative mt-1.5">
+                <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm text-major focus:border-minor focus:outline-none"
+                  placeholder="name@ethswitch.com"
+                />
+              </div>
             </div>
-          )}
 
-          {mode === 'activate' && (
-            <div>
-              <label className="block text-sm font-medium text-major">Confirm Password</label>
-              <input
-                type="password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
-                placeholder="••••••••"
-              />
-            </div>
-          )}
+            {/* Password Input with Show / Hide Eye Toggle */}
+            {mode !== 'reset' && (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                  {mode === 'activate' ? 'Create Password (min 8 chars)' : 'Password'}
+                </label>
+                <div className="relative mt-1.5">
+                  <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete={mode === 'activate' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-12 pl-9 text-sm text-major focus:border-minor focus:outline-none"
+                    placeholder="Enter your password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-major-soft hover:text-major"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            )}
 
-          {error && (
-            <div className="rounded-lg bg-minor-soft p-3 text-sm font-medium text-minor-dark">
-              {error}
-            </div>
-          )}
+            {/* Confirm Password Input with Show / Hide Eye Toggle */}
+            {mode === 'activate' && (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Confirm Password
+                </label>
+                <div className="relative mt-1.5">
+                  <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-12 pl-9 text-sm text-major focus:border-minor focus:outline-none"
+                    placeholder="Re-enter your password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    title={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-major-soft hover:text-major"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
 
-          {info && (
-            <div className="rounded-lg bg-major-soft p-3 text-sm font-medium text-major">
-              {info}
-            </div>
-          )}
+            {error && (
+              <div className="rounded-xl border border-minor/30 bg-minor-soft p-3 text-xs font-semibold text-minor-dark">
+                {error}
+              </div>
+            )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-major py-2.5 text-sm font-semibold text-white hover:bg-major-dark disabled:opacity-50"
-          >
-            {loading
-              ? 'Please wait...'
-              : mode === 'signin'
-              ? 'Sign In'
-              : mode === 'activate'
-              ? 'Activate My Staff Account'
-              : 'Send Password Reset Email'}
-          </button>
-        </form>
+            {info && (
+              <div className="rounded-xl border border-major/20 bg-major-soft p-3 text-xs font-semibold text-major">
+                {info}
+              </div>
+            )}
 
-        <div className="mt-4 text-center">
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === 'reset' ? 'signin' : 'reset');
-              setError(null);
-              setInfo(null);
-            }}
-            className="text-xs font-semibold text-minor-dark hover:underline"
-          >
-            {mode === 'reset' ? '← Back to Sign In' : 'Forgot your password?'}
-          </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="min-h-[48px] w-full rounded-xl bg-minor py-3 text-sm font-bold text-white shadow-sm transition hover:bg-minor-dark disabled:opacity-50"
+            >
+              {loading
+                ? 'Please wait...'
+                : mode === 'signin'
+                ? 'Sign In'
+                : mode === 'activate'
+                ? 'Activate My Staff Account'
+                : 'Send Password Reset Email'}
+            </button>
+          </form>
+
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'reset' ? 'signin' : 'reset');
+                setError(null);
+                setInfo(null);
+              }}
+              className="text-xs font-semibold text-major hover:text-minor hover:underline"
+            >
+              {mode === 'reset' ? '← Back to Sign In' : 'Forgot your password?'}
+            </button>
+          </div>
         </div>
       </div>
     </main>
