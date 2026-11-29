@@ -13,16 +13,19 @@ export default function DashboardNav({ role }: { role: UserRole }) {
     {
       href: '/dashboard',
       label: 'Overview & Graphs',
+      mobileLabel: 'Overview',
       icon: LayoutDashboard,
     },
     {
       href: '/dashboard/activity',
       label: isManager ? 'Rep Activity Monitor' : 'My Field Reports',
+      mobileLabel: isManager ? 'Activity' : 'Reports',
       icon: Activity,
     },
     {
       href: '/dashboard/merchants',
       label: 'Field Issues',
+      mobileLabel: 'Issues',
       icon: Wrench,
     },
     ...(isManager
@@ -30,6 +33,7 @@ export default function DashboardNav({ role }: { role: UserRole }) {
           {
             href: '/dashboard/team',
             label: role === 'bd_manager' ? 'Team Control & Emails' : 'Attendance & Team',
+            mobileLabel: 'Team',
             icon: Users,
           },
         ]
@@ -37,27 +41,59 @@ export default function DashboardNav({ role }: { role: UserRole }) {
   ];
 
   return (
-    <nav className="border-b border-slate-200 bg-major text-white">
-      <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-2">
-        {links.map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.href;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                active
-                  ? 'bg-minor text-white shadow-sm'
-                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+    <>
+      {/* Desktop Top Navigation Bar */}
+      <nav className="hidden border-b border-slate-200 bg-major text-white md:block">
+        <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-2">
+          {links.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-minor text-white shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Mobile Thumb-First Fixed Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="safe-pb fixed inset-x-0 bottom-0 z-40 border-t-2 border-minor bg-major text-white shadow-[0_-4px_16px_rgba(19,24,38,0.2)] md:hidden"
+      >
+        <div
+          className={`grid ${
+            links.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+          } mx-auto max-w-lg`}
+        >
+          {links.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition ${
+                  active ? 'bg-white/10 text-minor' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Icon className={`h-5 w-5 ${active ? 'text-minor' : 'text-slate-300'}`} />
+                <span className="truncate">{item.mobileLabel}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }

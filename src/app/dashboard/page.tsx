@@ -11,7 +11,7 @@ import {
   MessageSquarePlus,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import OfflineSyncBanner from '@/components/OfflineSyncBanner';
+import { QUEUE_SYNCED_EVENT } from '@/lib/offline-queue';
 import AttendancePanel from '@/components/AttendancePanel';
 import PerformanceCharts from '@/components/PerformanceCharts';
 import type {
@@ -107,6 +107,11 @@ export default function DashboardOverviewPage() {
 
   useEffect(() => {
     void loadData();
+    function handleSynced() {
+      void loadData();
+    }
+    window.addEventListener(QUEUE_SYNCED_EVENT, handleSynced);
+    return () => window.removeEventListener(QUEUE_SYNCED_EVENT, handleSynced);
   }, [loadData]);
 
   if (loading) {
@@ -134,43 +139,41 @@ export default function DashboardOverviewPage() {
   const totalConvincedToday = targetPerformance.reduce((a, r) => a + r.convinced_today, 0);
 
   return (
-    <div className="space-y-6">
-      <OfflineSyncBanner onSynced={loadData} />
-
-      {/* Top Executive KPI Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">
+    <div className="space-y-5 sm:space-y-6">
+      {/* Top Executive KPI Strip (2x2 on phones, 4x1 on desktop) */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm sm:p-5">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">
             {isManager ? 'Active Reps Today' : 'My Visits Today'}
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-major">
+          <p className="mt-1 text-xl font-extrabold text-major sm:text-2xl">
             {isManager
               ? `${activeToday} / ${latestStatuses.length}`
               : `${totalVisitsToday} / ${totalTargetToday}`}
           </p>
         </div>
 
-        <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">
+        <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm sm:p-5">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">
             {isManager ? 'Team Visits Today' : 'Convinced Today'}
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-major">
+          <p className="mt-1 text-xl font-extrabold text-major sm:text-2xl">
             {isManager ? `${totalVisitsToday} / ${totalTargetToday}` : totalConvincedToday}
           </p>
         </div>
 
-        <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">
+        <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm sm:p-5">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">
             {isManager ? 'Convinced Today' : 'Monthly Target'}
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-major">
-            {isManager ? totalConvincedToday : `${profile.monthly_visit_target || 160} visits`}
+          <p className="mt-1 text-xl font-extrabold text-major sm:text-2xl">
+            {isManager ? totalConvincedToday : `${profile.monthly_visit_target || 160}`}
           </p>
         </div>
 
-        <div className="rounded-xl border-l-4 border-minor bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Open Field Issues</p>
-          <p className="mt-1 text-2xl font-extrabold text-minor-dark">{issues.length}</p>
+        <div className="rounded-xl border-l-4 border-minor bg-white p-4 shadow-sm sm:p-5">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">Open Issues</p>
+          <p className="mt-1 text-xl font-extrabold text-minor-dark sm:text-2xl">{issues.length}</p>
         </div>
       </div>
 
@@ -189,7 +192,7 @@ export default function DashboardOverviewPage() {
 
       {/* Manager Attention Strip */}
       {isManager && (issues.length > 0 || lateOrEarlyToday > 0) && (
-        <section className="rounded-xl border border-minor/40 bg-minor-soft/40 p-5">
+        <section className="rounded-xl border border-minor/40 bg-minor-soft/40 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-minor" />
@@ -204,7 +207,7 @@ export default function DashboardOverviewPage() {
             </div>
             <Link
               href="/dashboard/team"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-major px-3.5 py-2 text-xs font-semibold text-white hover:bg-major-dark"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-major px-3.5 py-2 text-xs font-semibold text-white hover:bg-major-dark"
             >
               Review Attendance & Team <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -212,8 +215,8 @@ export default function DashboardOverviewPage() {
         </section>
       )}
 
-      {/* Fast Navigation Cards to Next Pages */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Fast Navigation Cards */}
+      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
         <Link
           href="/dashboard/activity"
           className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-minor"

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MessageSquarePlus,
   Target,
@@ -10,9 +10,12 @@ import {
   MapPin,
   ExternalLink,
   Building2,
+  Phone,
+  RotateCcw,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { captureCurrentPosition, formatDistance } from '@/lib/geo';
+import { enqueueVisitReport } from '@/lib/offline-queue';
 import type {
   MerchantVisitRecord,
   Profile,
@@ -22,6 +25,8 @@ import type {
 
 type PeriodTab = 'daily' | 'weekly' | 'monthly';
 type ListViewTab = 'recent' | 'followups';
+
+const DRAFT_KEY = 'ethswitch-visit-draft-v1';
 
 const BUSINESS_TYPES = [
   'Hotel',
@@ -61,7 +66,7 @@ function getMapReviewUrl(visit: MerchantVisitRecord): string | null {
     return visit.client_maps_url.trim();
   }
   if (visit.latitude !== null && visit.longitude !== null) {
-    return `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){visit.latitude},${visit.longitude}`;
+    return `https://www.google.com/maps?q=${visit.latitude},${visit.longitude}`;
   }
   return null;
 }
@@ -95,10 +100,110 @@ export default function VisitReportPanel({
   const [clientMapsUrl, setClientMapsUrl] = useState('');
   const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lng: number; acc: number } | null>(null);
   const [pinning, setPinning] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'major' | 'minor'; text: string } | null>(null);
+
+  // Restore saved draft if phone call or browser refresh interrupted typing
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const d = JSON.parse(raw) as Record<string, string>;
+        if (d.businessName || d.contactName || d.notes || d.clientLocationNote) {
+          setBusinessName(d.businessName ?? '');
+          setBusinessType(d.businessType ?? 'Restaurant / Cafe');
+          setContactName(d.contactName ?? '');
+          setContactPhone(d.contactPhone ?? '');
+          if (d.outcome === 'convinced' || d.outcome === 'follow_up' || d.outcome === 'not_interested') {
+            setOutcome(d.outcome);
+          }
+          setObjectionReason(d.objectionReason ?? '');
+          setFollowUpDate(d.followUpDate ?? '');
+          setNotes(d.notes ?? '');
+          setSelectedInstitution(d.selectedInstitution ?? '');
+          setClientLocationNote(d.clientLocationNote ?? '');
+          setClientMapsUrl(d.clientMapsUrl ?? '');
+          setRestoredDraft(true);
+        }
+      }
+    } catch {
+      // ignore storage issues
+    }
+    setDraftLoaded(true);
+  }, []);
+
+  // Auto-save form draft while typing
+  useEffect(() => {
+    if (!draftLoaded) return;
+    const hasData = Boolean(
+      businessName.trim() || contactName.trim() || notes.trim() || clientLocationNote.trim()
+    );
+    try {
+      if (hasData) {
+        localStorage.setItem(
+          DRAFT_KEY,
+          JSON.stringify({
+            businessName,
+            businessType,
+            contactName,
+            contactPhone,
+            outcome,
+            objectionReason,
+            followUpDate,
+            notes,
+            selectedInstitution,
+            clientLocationNote,
+            clientMapsUrl,
+          })
+        );
+      } else {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [
+    draftLoaded,
+    businessName,
+    businessType,
+    contactName,
+    contactPhone,
+    outcome,
+    objectionReason,
+    followUpDate,
+    notes,
+    selectedInstitution,
+    clientLocationNote,
+    clientMapsUrl,
+  ]);
+
+  function clearFormAndDraft() {
+    setBusinessName('');
+    setBusinessType('Restaurant / Cafe');
+    setContactName('');
+    setContactPhone('');
+    setOutcome('convinced');
+    setObjectionReason('');
+    setFollowUpDate('');
+    setNotes('');
+    setSelectedInstitution('');
+    setClientLocationNote('');
+    setClientMapsUrl('');
+    setPinnedCoords(null);
+    setNeutralityDeclared(false);
+    setRestoredDraft(false);
+    setGpsError(null);
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+  }
 
   const visitsDone =
     period === 'daily'
@@ -126,12 +231,12 @@ export default function VisitReportPanel({
 
   async function handlePinClientLocation() {
     setPinning(true);
-    setFeedback(null);
+    setGpsError(null);
     const geo = await captureCurrentPosition();
     if (geo.ok) {
       setPinnedCoords({ lat: geo.latitude, lng: geo.longitude, acc: geo.accuracy });
     } else {
-      setFeedback({ kind: 'minor', text: geo.message });
+      setGpsError(geo.message);
     }
     setPinning(false);
   }
@@ -160,27 +265,60 @@ export default function VisitReportPanel({
       }
     }
 
+    const offlinePayload = {
+      businessName: businessName.trim(),
+      businessType,
+      contactName: contactName.trim(),
+      contactPhone: contactPhone.trim() || null,
+      outcome,
+      objectionReason: outcome === 'convinced' ? null : objectionReason.trim() || null,
+      followUpDate: outcome === 'follow_up' && followUpDate ? followUpDate : null,
+      communicationNotes: notes.trim(),
+      latitude: lat,
+      longitude: lng,
+      clientLocationNote: clientLocationNote.trim() || null,
+      clientMapsUrl: clientMapsUrl.trim() || null,
+      selectedInstitution: selectedInstitution.trim() || null,
+      neutralityDeclared,
+    };
+
+    if (!navigator.onLine) {
+      await enqueueVisitReport(offlinePayload);
+      clearFormAndDraft();
+      setFeedback({
+        kind: 'minor',
+        text: 'Saved merchant visit offline on your phone. It will auto-sync and notify your Supervisor when signal returns.',
+      });
+      setSubmitting(false);
+      return;
+    }
+
     const supabase = createClient();
 
     const { data, error } = await supabase.rpc('log_merchant_visit_clean', {
-      p_business_name: businessName.trim(),
-      p_business_type: businessType,
-      p_contact_name: contactName.trim(),
-      p_contact_phone: contactPhone.trim() || null,
-      p_outcome: outcome,
-      p_objection_reason: outcome === 'convinced' ? null : objectionReason.trim() || null,
-      p_follow_up_date: outcome === 'follow_up' && followUpDate ? followUpDate : null,
-      p_communication_notes: notes.trim(),
-      p_latitude: lat,
-      p_longitude: lng,
-      p_client_location_note: clientLocationNote.trim() || null,
-      p_client_maps_url: clientMapsUrl.trim() || null,
-      p_selected_institution: selectedInstitution.trim() || null,
-      p_neutrality_declared: neutralityDeclared,
+      p_business_name: offlinePayload.businessName,
+      p_business_type: offlinePayload.businessType,
+      p_contact_name: offlinePayload.contactName,
+      p_contact_phone: offlinePayload.contactPhone,
+      p_outcome: offlinePayload.outcome,
+      p_objection_reason: offlinePayload.objectionReason,
+      p_follow_up_date: offlinePayload.followUpDate,
+      p_communication_notes: offlinePayload.communicationNotes,
+      p_latitude: offlinePayload.latitude,
+      p_longitude: offlinePayload.longitude,
+      p_client_location_note: offlinePayload.clientLocationNote,
+      p_client_maps_url: offlinePayload.clientMapsUrl,
+      p_selected_institution: offlinePayload.selectedInstitution,
+      p_neutrality_declared: offlinePayload.neutralityDeclared,
     });
 
     if (error) {
-      setFeedback({ kind: 'minor', text: `Could not save report: ${error.message}` });
+      await enqueueVisitReport(offlinePayload);
+      clearFormAndDraft();
+      setFeedback({
+        kind: 'minor',
+        text: `Weak connection (${error.message}). Visit queued safely offline on your phone and will sync automatically.`,
+      });
       setSubmitting(false);
       return;
     }
@@ -191,17 +329,7 @@ export default function VisitReportPanel({
       same_spot_flag?: boolean;
     } | null;
 
-    setBusinessName('');
-    setContactName('');
-    setContactPhone('');
-    setObjectionReason('');
-    setFollowUpDate('');
-    setNotes('');
-    setClientLocationNote('');
-    setClientMapsUrl('');
-    setPinnedCoords(null);
-    setSelectedInstitution('');
-    setNeutralityDeclared(false);
+    clearFormAndDraft();
 
     const distPart =
       res?.distance_meters !== null && res?.distance_meters !== undefined
@@ -245,19 +373,19 @@ export default function VisitReportPanel({
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-major">
             <MessageSquarePlus className="h-5 w-5 text-minor" />
             Merchant Communication & Field Pitch Report
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Log every hotel, restaurant, or merchant visit and drop the client&apos;s location for review. Your Supervisor and BD Manager are notified automatically.
+          <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+            Drafts auto-save as you type, and reports queue safely offline if 3G/4G drops.
           </p>
         </div>
 
-        <div className="min-w-[270px] rounded-xl border border-major/20 bg-major-soft/70 p-3.5">
+        <div className="w-full rounded-xl border border-major/20 bg-major-soft/70 p-3.5 sm:w-auto sm:min-w-[270px]">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 text-xs font-bold text-major">
               <Target className="h-3.5 w-3.5 text-minor" /> Target Progress
@@ -298,9 +426,22 @@ export default function VisitReportPanel({
         </div>
       </div>
 
+      {restoredDraft && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-major/20 bg-major-soft px-3 py-2 text-xs text-major">
+          <span>Restored your unsent draft from this phone.</span>
+          <button
+            type="button"
+            onClick={clearFormAndDraft}
+            className="inline-flex items-center gap-1 font-bold text-minor-dark hover:underline"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear Draft
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
-        className="mt-5 grid gap-3.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2"
+        className="mt-4 grid gap-3.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2 sm:p-4"
       >
         <input
           required
@@ -308,13 +449,13 @@ export default function VisitReportPanel({
           value={businessName}
           onChange={(e) => setBusinessName(e.target.value)}
           placeholder="Hotel, Restaurant, or Merchant Name *"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
         />
 
         <select
           value={businessType}
           onChange={(e) => setBusinessType(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
         >
           {BUSINESS_TYPES.map((t) => (
             <option key={t}>{t}</option>
@@ -327,7 +468,7 @@ export default function VisitReportPanel({
           value={contactName}
           onChange={(e) => setContactName(e.target.value)}
           placeholder="Person Spoken To (Owner / Manager) *"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
         />
 
         <input
@@ -336,19 +477,19 @@ export default function VisitReportPanel({
           value={contactPhone}
           onChange={(e) => setContactPhone(e.target.value)}
           placeholder="Merchant Phone Number (e.g., 09...)"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
         />
 
         <div className="sm:col-span-2">
           <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-600">
-            <Building2 className="h-3.5 w-3.5 text-major" /> Merchant&apos;s Preferred Bank or Wallet (Optional — EthSwitch stays neutral)
+            <Building2 className="h-3.5 w-3.5 text-major" /> Merchant&apos;s Preferred Bank or Wallet (Optional)
           </label>
           <input
             list="eth-institutions"
             value={selectedInstitution}
             onChange={(e) => setSelectedInstitution(e.target.value)}
             placeholder="e.g., CBE, Telebirr, Dashen Bank, Awash Bank..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
           />
           <datalist id="eth-institutions">
             {INSTITUTION_SUGGESTIONS.map((inst) => (
@@ -357,21 +498,21 @@ export default function VisitReportPanel({
           </datalist>
         </div>
 
-        {/* Dedicated Client Location Drop Space for Review */}
+        {/* Dedicated Client Location Drop Space with Live GPS Accuracy */}
         <div className="rounded-lg border border-major/25 bg-white p-3.5 sm:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-major">
-              <MapPin className="h-3.5 w-3.5 text-minor" /> Client Location Drop (For Supervisor & BDM Review)
+              <MapPin className="h-3.5 w-3.5 text-minor" /> Client Location Drop
             </label>
             <button
               type="button"
               disabled={pinning}
               onClick={() => void handlePinClientLocation()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-major px-3 py-1.5 text-xs font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-major px-3.5 py-2 text-xs font-semibold text-white hover:bg-major-dark disabled:opacity-50"
             >
               <MapPin className="h-3.5 w-3.5" />
               {pinning
-                ? 'Capturing Pin...'
+                ? 'Locking GPS...'
                 : pinnedCoords
                 ? 'Re-Capture Client GPS Pin'
                 : 'Capture Client GPS Pin'}
@@ -379,12 +520,12 @@ export default function VisitReportPanel({
           </div>
 
           {pinnedCoords && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-major-soft px-3 py-1.5 text-xs text-major">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-major-soft px-3 py-2 text-xs text-major">
               <span className="font-mono font-semibold">
-                Pinned: {pinnedCoords.lat.toFixed(5)}, {pinnedCoords.lng.toFixed(5)} (±{pinnedCoords.acc}m)
+                GPS Locked: {pinnedCoords.lat.toFixed(5)}, {pinnedCoords.lng.toFixed(5)} (±{pinnedCoords.acc}m)
               </span>
               <a
-                href={`[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){pinnedCoords.lat},${pinnedCoords.lng}`}
+                href={`https://www.google.com/maps?q=${pinnedCoords.lat},${pinnedCoords.lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-semibold text-minor-dark underline"
@@ -394,24 +535,37 @@ export default function VisitReportPanel({
             </div>
           )}
 
+          {gpsError && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-minor-soft px-3 py-2 text-xs text-minor-dark">
+              <span>{gpsError}</span>
+              <button
+                type="button"
+                onClick={() => void handlePinClientLocation()}
+                className="font-bold underline"
+              >
+                Retry GPS
+              </button>
+            </div>
+          )}
+
           <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
             <input
               required
               value={clientLocationNote}
               onChange={(e) => setClientLocationNote(e.target.value)}
               placeholder="Client Area / Landmark * (e.g., Bole Medhanialem, beside Edna Mall)"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
             />
             <input
               value={clientMapsUrl}
               onChange={(e) => setClientMapsUrl(e.target.value)}
-              placeholder="Optional Google Maps Link (paste share link if available)"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              placeholder="Optional Google Maps Link"
+              className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Persuasion Outcome */}
+        {/* Persuasion Outcome (48px thumb-friendly buttons) */}
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-500">
             Communication Outcome
@@ -420,7 +574,7 @@ export default function VisitReportPanel({
             <button
               type="button"
               onClick={() => setOutcome('convinced')}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+              className={`min-h-[48px] rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
                 outcome === 'convinced'
                   ? 'bg-major text-white'
                   : 'border border-slate-300 bg-white text-slate-700 hover:bg-major-soft'
@@ -431,7 +585,7 @@ export default function VisitReportPanel({
             <button
               type="button"
               onClick={() => setOutcome('follow_up')}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+              className={`min-h-[48px] rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
                 outcome === 'follow_up'
                   ? 'bg-minor text-white'
                   : 'border border-slate-300 bg-white text-slate-700 hover:bg-minor-soft'
@@ -442,7 +596,7 @@ export default function VisitReportPanel({
             <button
               type="button"
               onClick={() => setOutcome('not_interested')}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+              className={`min-h-[48px] rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
                 outcome === 'not_interested'
                   ? 'border-2 border-minor bg-minor-soft text-minor-dark'
                   : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
@@ -457,7 +611,7 @@ export default function VisitReportPanel({
           <select
             value={objectionReason}
             onChange={(e) => setObjectionReason(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
           >
             <option value="">Select Main Challenge / Objection...</option>
             {OBJECTION_PRESETS.map((r) => (
@@ -473,7 +627,7 @@ export default function VisitReportPanel({
             type="date"
             value={followUpDate}
             onChange={(e) => setFollowUpDate(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
           />
         )}
 
@@ -483,7 +637,7 @@ export default function VisitReportPanel({
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Key merchant concern raised, response provided, and next step *"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none sm:col-span-2"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none sm:col-span-2"
         />
 
         <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-major/25 bg-major-soft/70 p-3 text-xs text-major sm:col-span-2">
@@ -492,7 +646,7 @@ export default function VisitReportPanel({
             type="checkbox"
             checked={neutralityDeclared}
             onChange={(e) => setNeutralityDeclared(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-major"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-major"
           />
           <span>
             <strong>Accuracy & Neutrality Declaration:</strong> I confirm that this visit report is accurate and that the merchant was free to choose their preferred financial institution.
@@ -503,7 +657,7 @@ export default function VisitReportPanel({
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-minor px-5 py-2.5 text-sm font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
+            className="min-h-[48px] w-full rounded-lg bg-minor px-5 py-2.5 text-sm font-bold text-white hover:bg-minor-dark disabled:opacity-50 sm:w-auto"
           >
             {submitting ? 'Saving & Notifying Managers...' : 'Submit Communication Report'}
           </button>
@@ -534,7 +688,7 @@ export default function VisitReportPanel({
             <button
               type="button"
               onClick={() => setListTab('recent')}
-              className={`rounded-md px-3 py-1 transition ${
+              className={`min-h-[36px] rounded-md px-3 py-1 transition ${
                 listTab === 'recent' ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
               }`}
             >
@@ -543,7 +697,7 @@ export default function VisitReportPanel({
             <button
               type="button"
               onClick={() => setListTab('followups')}
-              className={`rounded-md px-3 py-1 transition ${
+              className={`min-h-[36px] rounded-md px-3 py-1 transition ${
                 listTab === 'followups' ? 'bg-minor text-white' : 'text-slate-600 hover:text-major'
               }`}
             >
@@ -586,7 +740,15 @@ export default function VisitReportPanel({
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-slate-600">{v.communication_notes}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      {v.contact_phone && (
+                        <a
+                          href={`tel:${v.contact_phone}`}
+                          className="inline-flex items-center gap-1 rounded bg-major-soft px-2 py-0.5 font-semibold text-major hover:bg-major hover:text-white"
+                        >
+                          <Phone className="h-3 w-3 text-minor" /> {v.contact_phone}
+                        </a>
+                      )}
                       {v.selected_institution && (
                         <span className="font-semibold text-major">
                           Bank/Wallet: {v.selected_institution}
@@ -621,7 +783,7 @@ export default function VisitReportPanel({
                         type="button"
                         disabled={updatingId === v.id}
                         onClick={() => void handleMarkConvinced(v.id)}
-                        className="rounded-md bg-major px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+                        className="min-h-[36px] rounded-md bg-major px-3 py-1 text-xs font-semibold text-white hover:bg-major-dark disabled:opacity-50"
                       >
                         {updatingId === v.id ? 'Saving...' : 'Mark Convinced'}
                       </button>

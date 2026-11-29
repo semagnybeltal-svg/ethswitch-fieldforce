@@ -1,18 +1,40 @@
 ﻿@import "tailwindcss";
 
 @theme {
-  /* MAJOR COLOR: EthSwitch Deep Navy (from SWITCH & toggle housing) */
+  /* MAJOR COLOR: EthSwitch Deep Navy */
   --color-major: #131826;
   --color-major-dark: #0A0E17;
   --color-major-soft: #EEF1F6;
 
-  /* MINOR COLOR: EthSwitch Orange (from ETH & toggle circle) */
+  /* MINOR COLOR: EthSwitch Orange */
   --color-minor: #E87722;
   --color-minor-dark: #C25A0E;
   --color-minor-soft: #FFF1E6;
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background-color: #F8FAFC;
   color: #131826;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari & Android browsers from auto-zooming on inputs */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
