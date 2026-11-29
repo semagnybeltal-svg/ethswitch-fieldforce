@@ -32,6 +32,29 @@ export interface Profile {
   locations?: LocationRecord | null;
 }
 
+export interface StaffInvitationRecord {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  supervisor_id: string | null;
+  assigned_location_id: string | null;
+  daily_visit_target: number;
+  weekly_visit_target: number;
+  monthly_visit_target: number;
+  monthly_merchant_target: number;
+  status: 'pending' | 'activated';
+  created_at: string;
+}
+
+export interface DailyTrendPoint {
+  day_date: string;
+  rep_id: string;
+  total_pitches: number;
+  convinced_count: number;
+  demos_count: number;
+}
+
 export interface StatusHistoryRecord {
   id: string;
   rep_id: string;

@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import NotificationBell from '@/components/NotificationBell';
+import DashboardNav from '@/components/DashboardNav';
+import type { UserRole } from '@/types/database';
 
 const ROLE_LABELS: Record<string, string> = {
   sales_rep: 'PASA · Sales Representative',
@@ -29,6 +31,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     await sb.auth.signOut();
     redirect('/login');
   }
+
+  const role = (profile?.role ?? 'sales_rep') as UserRole;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -73,6 +77,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </div>
         </div>
       </header>
+
+      <DashboardNav role={role} />
 
       <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
     </div>
