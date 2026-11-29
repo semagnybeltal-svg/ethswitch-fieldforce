@@ -50,9 +50,6 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-/**
- * Formats distances cleanly from 0 m up to 1,600+ km across Ethiopia.
- */
 export function formatDistance(meters: number): string {
   if (meters < 1000) {
     return `${Math.round(meters)} m`;
@@ -70,4 +67,51 @@ export function formatRadius(meters: number): string {
   }
   const km = meters / 1000;
   return Number.isInteger(km) ? `${km.toLocaleString()} km` : `${km.toFixed(1)} km`;
+}
+
+/**
+ * Returns today's date in Ethiopia time (Africa/Addis_Ababa) as YYYY-MM-DD.
+ */
+export function getEthiopiaDateISO(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(date);
+}
+
+/**
+ * Extracts 24-hour clock hour & minute in Ethiopia time (Africa/Addis_Ababa).
+ */
+export function getEthiopiaClockParts(date: Date = new Date()): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Addis_Ababa',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return { hour, minute };
+}
+
+/**
+ * Formats any timestamp in both standard 12-hour Gregorian time and Ethiopian time
+ * (e.g., "09:00 AM · 3:00 Ethiopian").
+ */
+export function formatDualEthiopianClock(input: string | Date): {
+  gregorian: string;
+  ethiopian: string;
+} {
+  const d = typeof input === 'string' ? new Date(input) : input;
+  const { hour, minute } = getEthiopiaClockParts(d);
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  const gregorian = `${pad(h12)}:${pad(minute)} ${period}`;
+
+  let ethHour = (hour + 6) % 12;
+  if (ethHour === 0) ethHour = 12;
+  const ethPeriod = hour >= 6 && hour < 18 ? 'Day' : 'Night';
+  const ethiopian = `${ethHour}:${pad(minute)} Ethiopian (${ethPeriod})`;
+
+  return { gregorian, ethiopian };
 }

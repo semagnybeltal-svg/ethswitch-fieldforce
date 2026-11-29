@@ -2,13 +2,16 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { getEthiopiaDateISO } from '@/lib/geo';
 import OfflineSyncBanner from '@/components/OfflineSyncBanner';
 import AttendancePanel from '@/components/AttendancePanel';
 import VisitReportPanel from '@/components/VisitReportPanel';
+import DailyWrapUpPanel from '@/components/DailyWrapUpPanel';
 import FieldIssuePanel from '@/components/FieldIssuePanel';
 import MerchantWorkspace from '@/components/MerchantWorkspace';
 import TeamMonitorPanel from '@/components/TeamMonitorPanel';
 import type {
+  DailyPlanRecord,
   FieldIssueRecord,
   LocationRecord,
   MerchantRecord,
@@ -25,6 +28,7 @@ export default function DashboardPage() {
   const [history, setHistory] = useState<StatusHistoryRecord[]>([]);
   const [visits, setVisits] = useState<MerchantVisitRecord[]>([]);
   const [issues, setIssues] = useState<FieldIssueRecord[]>([]);
+  const [todayPlan, setTodayPlan] = useState<DailyPlanRecord | null>(null);
   const [merchants, setMerchants] = useState<MerchantRecord[]>([]);
   const [latestStatuses, setLatestStatuses] = useState<RepLatestStatus[]>([]);
   const [targetPerformance, setTargetPerformance] = useState<RepTargetPerformance[]>([]);
@@ -72,7 +76,7 @@ export default function DashboardPage() {
           .from('merchant_visits')
           .select('*, rep:profiles!merchant_visits_rep_id_fkey(full_name, email)')
           .order('created_at', { ascending: false })
-          .limit(50),
+          .limit(60),
         supabase
           .from('field_issues')
           .select('*, rep:profiles!field_issues_rep_id_fkey(full_name, email)')
@@ -87,13 +91,23 @@ export default function DashboardPage() {
     setTargetPerformance((targetRows ?? []) as RepTargetPerformance[]);
 
     if (typedProfile.role === 'sales_rep') {
-      const { data: statusRows } = await supabase
-        .from('status_history')
-        .select('*')
-        .eq('rep_id', typedProfile.id)
-        .order('recorded_at', { ascending: false })
-        .limit(15);
+      const todayISO = getEthiopiaDateISO();
+      const [{ data: statusRows }, { data: planRow }] = await Promise.all([
+        supabase
+          .from('status_history')
+          .select('*')
+          .eq('rep_id', typedProfile.id)
+          .order('recorded_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('daily_plans')
+          .select('*')
+          .eq('rep_id', typedProfile.id)
+          .eq('plan_date', todayISO)
+          .maybeSingle(),
+      ]);
       setHistory((statusRows ?? []) as StatusHistoryRecord[]);
+      setTodayPlan((planRow ?? null) as DailyPlanRecord | null);
     } else {
       const [{ data: statusView }, { data: perfView }, { data: locationRows }] = await Promise.all([
         supabase.from('v_rep_latest_status').select('*').order('full_name'),
@@ -140,6 +154,14 @@ export default function DashboardPage() {
             targetPerf={ownTargetPerf}
             onVisitLogged={loadData}
           />
+          <DailyWrapUpPanel
+            profile={profile}
+            todayPlan={todayPlan}
+            history={history}
+            visits={visits}
+            issues={issues}
+            onSaved={loadData}
+          />
           <FieldIssuePanel profile={profile} issues={issues} onUpdated={loadData} />
           <MerchantWorkspace profile={profile} merchants={merchants} onUpdated={loadData} />
         </>
@@ -162,7 +184,7 @@ export default function DashboardPage() {
       {profile.role === 'bd_manager' && (
         <>
           <TeamMonitorPanel
-            title="All EthSwitch Zones & Reps"
+            title="All EthSwitch Zones & PASAs"
             latestStatuses={latestStatuses}
             targetPerformance={targetPerformance}
             recentVisits={visits}

@@ -3,6 +3,7 @@ export type RepStatus = 'checked_in' | 'in_field' | 'on_break' | 'checked_out';
 export type MerchantStage = 'lead' | 'in_progress' | 'pending_review' | 'approved' | 'rejected' | 'pending';
 export type DecisionOutcome = 'approved' | 'rejected' | 'pending';
 export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
+export type EngagementStage = 'visited' | 'referred' | 'qr_issued' | 'first_payment' | 'active';
 export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
 export type NotificationType = 'visit_report' | 'field_issue' | 'issue_update' | 'merchant_decision';
@@ -43,6 +44,7 @@ export interface StatusHistoryRecord {
   distance_meters: number | null;
   within_geofence: boolean | null;
   location_verified: boolean;
+  is_late?: boolean;
   notes: string | null;
 }
 
@@ -60,6 +62,13 @@ export interface MerchantVisitRecord {
   communication_notes: string;
   client_location_note: string | null;
   client_maps_url: string | null;
+  ethqr_demo_done: boolean;
+  payment_methods: string[];
+  engagement_stage: EngagementStage;
+  selected_institution: string | null;
+  referral_id: string | null;
+  referred_at: string | null;
+  neutrality_declared: boolean;
   latitude: number | null;
   longitude: number | null;
   distance_meters: number | null;
@@ -67,6 +76,19 @@ export interface MerchantVisitRecord {
   same_spot_flag: boolean;
   created_at: string;
   rep?: { full_name: string; email: string } | null;
+}
+
+export interface DailyPlanRecord {
+  id: string;
+  rep_id: string;
+  plan_date: string;
+  target_area: string;
+  follow_ups_scheduled: number;
+  target_activations: number;
+  support_required: string | null;
+  neutrality_declared: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface FieldIssueRecord {
@@ -114,20 +136,28 @@ export interface RepTargetPerformance {
   convinced_today: number;
   follow_ups_today: number;
   not_interested_today: number;
+  demos_today: number;
   same_spot_today: number;
   out_of_zone_today: number;
   visits_week: number;
   convinced_week: number;
   follow_ups_week: number;
   not_interested_week: number;
+  demos_week: number;
   same_spot_week: number;
   out_of_zone_week: number;
   visits_month: number;
   convinced_month: number;
   follow_ups_month: number;
   not_interested_month: number;
+  demos_month: number;
   same_spot_month: number;
   out_of_zone_month: number;
+  referred_month: number;
+  qr_issued_month: number;
+  first_payment_month: number;
+  active_month: number;
+  pending_over_5d_count: number;
   approved_month: number;
   open_issues_count: number;
   last_visit_at: string | null;
@@ -148,6 +178,7 @@ export interface RepLatestStatus {
   last_distance_meters: number | null;
   last_within_geofence: boolean | null;
   last_location_verified: boolean | null;
+  last_is_late?: boolean;
 }
 
 export interface RepPerformance {
