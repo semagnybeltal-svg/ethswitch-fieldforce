@@ -3,53 +3,43 @@
 import { useState } from 'react';
 import {
   Users,
-  TrendingUp,
   AlertCircle,
-  Video,
   Target,
   ShieldCheck,
   MessageSquareText,
   MapPin,
   ExternalLink,
-  Copy,
+  Clock,
   CheckCircle2,
+  Flag,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { formatDistance, formatDualEthiopianClock, formatRadius, getEthiopiaDateISO } from '@/lib/geo';
-import { zoomIntegration } from '@/lib/integrations/zoom';
+import { formatDistance, formatDualEthiopianClock, formatRadius } from '@/lib/geo';
 import type {
-  EngagementStage,
+  AttendanceReviewStatus,
   LocationRecord,
   MerchantVisitRecord,
   RepLatestStatus,
-  RepPerformance,
   RepTargetPerformance,
+  StatusHistoryRecord,
 } from '@/types/database';
 
 type TerritoryFilter = 'all' | 'addis' | 'regional';
 type PeriodFilter = 'daily' | 'weekly' | 'monthly';
-
-const STAGE_LABELS: Record<EngagementStage, string> = {
-  visited: 'Visited',
-  referred: 'Referred',
-  qr_issued: 'QR Issued',
-  first_payment: 'First Payment',
-  active: 'Active (30d)',
-};
 
 function getMapReviewUrl(visit: MerchantVisitRecord): string | null {
   if (visit.client_maps_url && /^https?:\/\//i.test(visit.client_maps_url.trim())) {
     return visit.client_maps_url.trim();
   }
   if (visit.latitude !== null && visit.longitude !== null) {
-    return `https://www.google.com/maps?q=${visit.latitude},${visit.longitude}`;
+    return `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){visit.latitude},${visit.longitude}`;
   }
   return null;
 }
 
 export default function TeamMonitorPanel({
   latestStatuses,
-  performance,
+  statusLogs = [],
   targetPerformance = [],
   recentVisits = [],
   title,
@@ -58,7 +48,7 @@ export default function TeamMonitorPanel({
   onUpdated,
 }: {
   latestStatuses: RepLatestStatus[];
-  performance: RepPerformance[];
+  statusLogs?: StatusHistoryRecord[];
   targetPerformance?: RepTargetPerformance[];
   recentVisits?: MerchantVisitRecord[];
   title: string;
@@ -69,7 +59,8 @@ export default function TeamMonitorPanel({
   const [filter, setFilter] = useState<TerritoryFilter>('all');
   const [period, setPeriod] = useState<PeriodFilter>('daily');
   const [savingRepId, setSavingRepId] = useState<string | null>(null);
-  const [copiedTeam, setCopiedTeam] = useState(false);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   const isAddisRegion = (regionName: string | null) => regionName === 'Addis Ababa';
 
@@ -80,11 +71,15 @@ export default function TeamMonitorPanel({
   };
 
   const filteredStatuses = latestStatuses.filter((r) => matchesFilter(r.region_name));
-  const filteredPerformance = performance.filter((r) => matchesFilter(r.region_name));
   const filteredTargets = targetPerformance.filter((r) => matchesFilter(r.region_name));
 
   const visibleRepIds = new Set(filteredStatuses.map((r) => r.rep_id));
+  const repNameById = new Map(latestStatuses.map((r) => [r.rep_id, r]));
+
   const filteredVisits = recentVisits.filter((v) => visibleRepIds.has(v.rep_id));
+  const filteredAttendanceLogs = statusLogs
+    .filter((s) => visibleRepIds.has(s.rep_id))
+    .filter((s) => s.status === 'checked_in' || s.status === 'checked_out');
 
   const getPeriodStats = (r: RepTargetPerformance) => {
     if (period === 'daily') {
@@ -92,7 +87,6 @@ export default function TeamMonitorPanel({
         visits: r.visits_today,
         target: r.daily_visit_target || 8,
         convinced: r.convinced_today,
-        demos: r.demos_today,
         followUps: r.follow_ups_today,
         notInt: r.not_interested_today,
         sameSpot: r.same_spot_today,
@@ -104,7 +98,6 @@ export default function TeamMonitorPanel({
         visits: r.visits_week,
         target: r.weekly_visit_target || 40,
         convinced: r.convinced_week,
-        demos: r.demos_week,
         followUps: r.follow_ups_week,
         notInt: r.not_interested_week,
         sameSpot: r.same_spot_week,
@@ -115,7 +108,6 @@ export default function TeamMonitorPanel({
       visits: r.visits_month,
       target: r.monthly_visit_target || 160,
       convinced: r.convinced_month,
-      demos: r.demos_month,
       followUps: r.follow_ups_month,
       notInt: r.not_interested_month,
       sameSpot: r.same_spot_month,
@@ -128,8 +120,7 @@ export default function TeamMonitorPanel({
   ).length;
   const totalPeriodVisits = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).visits, 0);
   const totalPeriodTarget = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).target, 0);
-  const totalPeriodDemos = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).demos, 0);
-  const totalPendingOver5d = filteredTargets.reduce((acc, r) => acc + r.pending_over_5d_count, 0);
+  const totalPeriodConvinced = filteredTargets.reduce((acc, r) => acc + getPeriodStats(r).convinced, 0);
   const totalOpenIssues = filteredTargets.reduce((acc, r) => acc + r.open_issues_count, 0);
 
   const addisLocations = locations.filter((l) => l.region_name === 'Addis Ababa');
@@ -151,62 +142,199 @@ export default function TeamMonitorPanel({
     onUpdated?.();
   }
 
-  async function handleCopyTeamSummary() {
-    const scopeLabel = filter === 'all' ? 'All Zones' : filter === 'addis' ? 'Addis Ababa' : 'Regions';
-    const lines = [
-      `#EthQR_Team_Summary (${period.toUpperCase()} · ${scopeLabel})`,
-      `Date: ${getEthiopiaDateISO()}`,
-      `Active PASAs Today: ${activeCheckedIn} / ${filteredStatuses.length}`,
-      `Total Pitches: ${totalPeriodVisits} / ${totalPeriodTarget}`,
-      `ETB 1 Live Demos: ${totalPeriodDemos}`,
-      `Bank/Wallet Referrals Pending Over 5 Days: ${totalPendingOver5d}`,
-      `Open Field Issues: ${totalOpenIssues}`,
-      '',
-      'PASA BREAKDOWN',
-      ...filteredTargets.map((r) => {
-        const s = getPeriodStats(r);
-        return `- ${r.full_name} (${r.region_name ?? 'Unassigned'}): ${s.visits}/${s.target} pitches | ${s.demos} demos | ${s.convinced} convinced`;
-      }),
-    ];
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      setCopiedTeam(true);
-      setTimeout(() => setCopiedTeam(false), 3000);
-    } catch {
-      alert('Could not copy automatically. Please allow clipboard access in your browser.');
+  async function handleReviewAttendance(eventId: string, nextStatus: AttendanceReviewStatus) {
+    setReviewingId(eventId);
+    const supabase = createClient();
+    const { error } = await supabase.rpc('review_attendance_event', {
+      p_event_id: eventId,
+      p_review_status: nextStatus,
+      p_supervisor_note: reviewNotes[eventId]?.trim() || null,
+    });
+    setReviewingId(null);
+    if (error) {
+      alert(error.message);
+      return;
     }
+    setReviewNotes((prev) => ({ ...prev, [eventId]: '' }));
+    onUpdated?.();
   }
 
   return (
     <div className="space-y-6">
       {/* Top Executive KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm">
-          <p className="text-[11px] font-semibold uppercase text-slate-500">Active PASAs Today</p>
+          <p className="text-[11px] font-semibold uppercase text-slate-500">Active Reps Today</p>
           <p className="mt-1 text-2xl font-bold text-major">
-            {activeCheckedIn} <span className="text-base font-medium text-slate-400">/ {filteredStatuses.length}</span>
+            {activeCheckedIn}{' '}
+            <span className="text-base font-medium text-slate-400">/ {filteredStatuses.length}</span>
           </p>
         </div>
         <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm">
-          <p className="text-[11px] font-semibold uppercase text-slate-500">{period} Pitches / Target</p>
+          <p className="text-[11px] font-semibold uppercase text-slate-500">
+            {period} Visits / Target
+          </p>
           <p className="mt-1 text-2xl font-bold text-major">
             {totalPeriodVisits}{' '}
             <span className="text-base font-medium text-slate-400">/ {totalPeriodTarget}</span>
           </p>
         </div>
-        <div className="rounded-xl border-l-4 border-minor bg-white p-4 shadow-sm">
-          <p className="text-[11px] font-semibold uppercase text-slate-500">ETB 1 Demos ({period})</p>
-          <p className="mt-1 text-2xl font-bold text-minor-dark">{totalPeriodDemos}</p>
-        </div>
-        <div className="rounded-xl border-l-4 border-minor bg-white p-4 shadow-sm">
-          <p className="text-[11px] font-semibold uppercase text-slate-500">Bank SLA Over 5 Days</p>
-          <p className="mt-1 text-2xl font-bold text-minor-dark">{totalPendingOver5d}</p>
+        <div className="rounded-xl border-l-4 border-major bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">
+            Convinced ({period})
+          </p>
+          <p className="mt-1 text-2xl font-bold text-major">{totalPeriodConvinced}</p>
         </div>
         <div className="rounded-xl border-l-4 border-minor bg-white p-4 shadow-sm">
           <p className="text-[11px] font-semibold uppercase text-slate-500">Open Field Issues</p>
           <p className="mt-1 text-2xl font-bold text-minor-dark">{totalOpenIssues}</p>
         </div>
       </div>
+
+      {/* Supervisor Check-In (3:00 LT) & Check-Out (11:30 LT) Control Panel */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-major">
+              <Clock className="h-5 w-5 text-minor" />
+              Supervisor Check-In (3:00 LT) & Check-Out (11:30 LT) Control
+            </h2>
+            <p className="text-xs text-slate-500">
+              Approve or flag sales rep attendance stamps. Late check-ins after 3:00 LT and early check-outs before 11:30 LT are highlighted automatically.
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+            {(['all', 'addis', 'regional'] as TerritoryFilter[]).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setFilter(tab)}
+                className={`rounded-md px-3 py-1 transition ${
+                  filter === tab ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
+                }`}
+              >
+                {tab === 'all' ? 'All Zones' : tab === 'addis' ? 'Addis Ababa' : 'Regions'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredAttendanceLogs.length === 0 ? (
+          <p className="text-sm text-slate-500">No check-in or check-out logs recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Sales Rep</th>
+                  <th className="py-2 pr-3">Event & Time (LT)</th>
+                  <th className="py-2 pr-3">GPS & Rep Note</th>
+                  <th className="py-2 pr-3">Control Status</th>
+                  <th className="py-2">Supervisor Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredAttendanceLogs.slice(0, 15).map((log) => {
+                  const rep = repNameById.get(log.rep_id);
+                  const dual = formatDualEthiopianClock(log.recorded_at);
+                  const status = log.review_status ?? 'pending';
+                  return (
+                    <tr key={log.id} className="align-top">
+                      <td className="py-3 pr-3">
+                        <div className="font-semibold text-major">{rep?.full_name ?? 'Sales Rep'}</div>
+                        <div className="text-[11px] text-slate-400">{rep?.region_name ?? 'Unassigned'}</div>
+                      </td>
+                      <td className="py-3 pr-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-major-soft px-2 py-0.5 font-semibold capitalize text-major">
+                            {log.status.replace('_', ' ')}
+                          </span>
+                          {log.is_late && (
+                            <span className="rounded-full bg-minor px-2 py-0.5 text-[10px] font-bold text-white">
+                              Late (After 3:00 LT)
+                            </span>
+                          )}
+                          {log.is_early_checkout && (
+                            <span className="rounded-full bg-minor px-2 py-0.5 text-[10px] font-bold text-white">
+                              Early Out (Before 11:30 LT)
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 font-bold text-minor-dark">{dual.ethiopian}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {dual.gregorian} · {new Date(log.recorded_at).toLocaleDateString()}
+                        </div>
+                      </td>
+                      <td className="py-3 pr-3">
+                        {log.distance_meters !== null && (
+                          <span
+                            className={`inline-block rounded-full px-2 py-0.5 font-semibold ${
+                              log.within_geofence
+                                ? 'bg-major-soft text-major'
+                                : 'bg-minor-soft text-minor-dark'
+                            }`}
+                          >
+                            {formatDistance(log.distance_meters)}{' '}
+                            {log.within_geofence ? '(In range)' : '(Out of zone)'}
+                          </span>
+                        )}
+                        {log.notes && <p className="mt-1 text-slate-600">{log.notes}</p>}
+                        {log.supervisor_note && (
+                          <p className="mt-1 font-medium text-major">
+                            Remark: {log.supervisor_note}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 font-bold capitalize ${
+                            status === 'approved'
+                              ? 'bg-major text-white'
+                              : status === 'flagged'
+                              ? 'bg-minor text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                      <td className="py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={reviewNotes[log.id] ?? ''}
+                            onChange={(e) =>
+                              setReviewNotes((prev) => ({ ...prev, [log.id]: e.target.value }))
+                            }
+                            placeholder="Remark..."
+                            className="w-32 rounded border border-slate-300 px-2 py-1 text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={reviewingId === log.id}
+                            onClick={() => void handleReviewAttendance(log.id, 'approved')}
+                            className="inline-flex items-center gap-1 rounded bg-major px-2 py-1 text-[11px] font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reviewingId === log.id}
+                            onClick={() => void handleReviewAttendance(log.id, 'flagged')}
+                            className="inline-flex items-center gap-1 rounded bg-minor px-2 py-1 text-[11px] font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
+                          >
+                            <Flag className="h-3 w-3" /> Flag
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Daily / Weekly / Monthly Target Performance & GPS Audit */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -220,43 +348,18 @@ export default function TeamMonitorPanel({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyTeamSummary()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-minor bg-minor-soft/50 px-3 py-1.5 text-xs font-semibold text-minor-dark hover:bg-minor hover:text-white"
-            >
-              {copiedTeam ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedTeam ? 'Copied Summary!' : 'Copy Telegram Summary'}
-            </button>
-
-            <div className="inline-flex rounded-lg border border-minor/40 bg-minor-soft/40 p-1 text-xs font-semibold">
-              {(['daily', 'weekly', 'monthly'] as PeriodFilter[]).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setPeriod(tab)}
-                  className={`rounded-md px-3 py-1 capitalize transition ${
-                    period === tab ? 'bg-minor text-white' : 'text-minor-dark hover:bg-white/70'
-                  }`}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
-              {(['all', 'addis', 'regional'] as TerritoryFilter[]).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setFilter(tab)}
-                  className={`rounded-md px-3 py-1 transition ${
-                    filter === tab ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
-                  }`}
-                >
-                  {tab === 'all' ? 'All Zones' : tab === 'addis' ? 'Addis Ababa' : 'Regions'}
-                </button>
-              ))}
-            </div>
+          <div className="inline-flex rounded-lg border border-minor/40 bg-minor-soft/40 p-1 text-xs font-semibold">
+            {(['daily', 'weekly', 'monthly'] as PeriodFilter[]).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setPeriod(tab)}
+                className={`rounded-md px-3 py-1 capitalize transition ${
+                  period === tab ? 'bg-minor text-white' : 'text-minor-dark hover:bg-white/70'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -264,11 +367,11 @@ export default function TeamMonitorPanel({
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
               <tr>
-                <th className="py-2 pr-4">PASA / Representative</th>
+                <th className="py-2 pr-4">Sales Representative</th>
                 <th className="py-2 pr-4 capitalize">{period} Target Progress</th>
-                <th className="py-2 pr-4">Demos & Outcomes</th>
+                <th className="py-2 pr-4">Outcomes</th>
                 <th className="py-2 pr-4">Remote GPS Integrity</th>
-                <th className="py-2">Status & SLA</th>
+                <th className="py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -291,7 +394,7 @@ export default function TeamMonitorPanel({
                       <div className="w-44">
                         <div className="flex justify-between text-xs font-semibold">
                           <span className="text-major">
-                            {s.visits} / {s.target} pitches
+                            {s.visits} / {s.target} visits
                           </span>
                           <span className={onTrack ? 'text-major' : 'text-minor-dark'}>{pct}%</span>
                         </div>
@@ -301,22 +404,14 @@ export default function TeamMonitorPanel({
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        {period === 'monthly' && (
-                          <p className="mt-1 text-[11px] text-slate-500">
-                            Funnel: {row.referred_month} Ref · {row.qr_issued_month} QR · {row.active_month} Active
-                          </p>
-                        )}
                       </div>
                     </td>
                     <td className="py-3 pr-4 text-xs font-semibold">
-                      <div className="text-minor-dark">{s.demos} ETB 1 Demos</div>
-                      <div className="mt-0.5 text-[11px]">
-                        <span className="text-major">{s.convinced} Convinced</span>
-                        <span className="mx-1 text-slate-300">|</span>
-                        <span className="text-slate-600">{s.followUps} Follow-up</span>
-                        <span className="mx-1 text-slate-300">|</span>
-                        <span className="text-slate-400">{s.notInt} No</span>
-                      </div>
+                      <span className="text-major">{s.convinced} Convinced</span>
+                      <span className="mx-1.5 text-slate-300">|</span>
+                      <span className="text-minor-dark">{s.followUps} Follow-up</span>
+                      <span className="mx-1.5 text-slate-300">|</span>
+                      <span className="text-slate-400">{s.notInt} No</span>
                     </td>
                     <td className="py-3 pr-4 text-xs">
                       {s.visits === 0 ? (
@@ -333,20 +428,13 @@ export default function TeamMonitorPanel({
                       )}
                     </td>
                     <td className="py-3 text-xs">
-                      <div className="flex flex-col items-start gap-1">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 font-semibold ${
-                            onTrack ? 'bg-major-soft text-major' : 'bg-minor-soft text-minor-dark'
-                          }`}
-                        >
-                          {onTrack ? 'On Track' : 'Needs Coaching'}
-                        </span>
-                        {row.pending_over_5d_count > 0 && (
-                          <span className="rounded-full bg-minor px-2 py-0.5 text-[10px] font-bold text-white">
-                            {row.pending_over_5d_count} Bank SLA Over 5d
-                          </span>
-                        )}
-                      </div>
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 font-semibold ${
+                          onTrack ? 'bg-major-soft text-major' : 'bg-minor-soft text-minor-dark'
+                        }`}
+                      >
+                        {onTrack ? 'On Track' : 'Needs Coaching'}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -356,10 +444,10 @@ export default function TeamMonitorPanel({
         </div>
       </section>
 
-      {/* Live Merchant Communication Feed with EthQR Funnel, Bank/Wallet & Client Location Review */}
+      {/* Recent Merchant Pitch Reports & Client Locations */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-major">
-          <MessageSquareText className="h-5 w-5 text-minor" /> Recent Merchant Pitch Reports & Client Locations
+          <MessageSquareText className="h-5 w-5 text-minor" /> Recent Merchant Reports & Client Locations
         </h2>
         {filteredVisits.length === 0 ? (
           <p className="text-sm text-slate-500">No merchant communication reports logged yet.</p>
@@ -368,11 +456,10 @@ export default function TeamMonitorPanel({
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="py-2 pr-4">Merchant & Payments</th>
-                  <th className="py-2 pr-4">EthQR Stage & Bank/Wallet</th>
+                  <th className="py-2 pr-4">Merchant & Contact</th>
                   <th className="py-2 pr-4">Client Location (Review)</th>
-                  <th className="py-2 pr-4">PASA & Notes</th>
-                  <th className="py-2">GPS Audit</th>
+                  <th className="py-2 pr-4">Sales Rep & Notes</th>
+                  <th className="py-2">Outcome & GPS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -386,31 +473,9 @@ export default function TeamMonitorPanel({
                           {v.business_type} · {v.contact_name}
                           {v.contact_phone ? ` (${v.contact_phone})` : ''}
                         </div>
-                        {v.payment_methods?.length > 0 && (
-                          <p className="mt-1 text-[11px] text-slate-500">
-                            Pays: {v.payment_methods.join(', ')}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className="rounded-full bg-major px-2 py-0.5 text-[11px] font-semibold text-white">
-                            {STAGE_LABELS[v.engagement_stage] ?? v.engagement_stage}
-                          </span>
-                          {v.ethqr_demo_done && (
-                            <span className="rounded-full bg-minor-soft px-2 py-0.5 text-[11px] font-semibold text-minor-dark">
-                              ETB 1 Demo
-                            </span>
-                          )}
-                        </div>
                         {v.selected_institution && (
-                          <div className="mt-1 font-semibold text-major">
-                            {v.selected_institution}
-                            {v.referral_id && (
-                              <span className="ml-1 font-mono text-[11px] text-slate-500">
-                                ({v.referral_id})
-                              </span>
-                            )}
+                          <div className="mt-0.5 text-[11px] font-semibold text-major">
+                            Bank/Wallet: {v.selected_institution}
                           </div>
                         )}
                       </td>
@@ -435,7 +500,7 @@ export default function TeamMonitorPanel({
                         )}
                       </td>
                       <td className="py-3 pr-4 text-xs text-slate-700">
-                        <div className="font-semibold text-major">{v.rep?.full_name ?? 'PASA'}</div>
+                        <div className="font-semibold text-major">{v.rep?.full_name ?? 'Sales Rep'}</div>
                         <p className="mt-0.5">{v.communication_notes}</p>
                         {v.objection_reason && (
                           <p className="mt-0.5 font-medium text-minor-dark">
@@ -448,6 +513,17 @@ export default function TeamMonitorPanel({
                       </td>
                       <td className="py-3 text-xs">
                         <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                              v.outcome === 'convinced'
+                                ? 'bg-major text-white'
+                                : v.outcome === 'follow_up'
+                                ? 'bg-minor-soft text-minor-dark'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {v.outcome.replace('_', ' ')}
+                          </span>
                           {v.distance_meters !== null && (
                             <span
                               className={`rounded-full px-2 py-0.5 font-semibold ${
@@ -475,30 +551,21 @@ export default function TeamMonitorPanel({
         )}
       </section>
 
-      {/* Latest Rep Attendance & Zone Assignment */}
+      {/* Latest Rep Status & Zone Assignment */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-major">
-            <Users className="h-5 w-5 text-minor" /> {title} — Attendance & Zone Assignment
-          </h2>
-          <button
-            disabled={!zoomIntegration.isEnabled}
-            title="Deferred Zoom integration — see src/lib/integrations/zoom.ts"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-400"
-          >
-            <Video className="h-3.5 w-3.5" /> Zoom Check-in (Deferred)
-          </button>
-        </div>
+        <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-major">
+          <Users className="h-5 w-5 text-minor" /> {title} — Live Status & Territory Assignment
+        </h2>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
               <tr>
-                <th className="py-2 pr-4">PASA / Representative</th>
+                <th className="py-2 pr-4">Representative</th>
                 <th className="py-2 pr-4">Assigned Territory & Zone</th>
                 <th className="py-2 pr-4">Latest Status</th>
                 <th className="py-2 pr-4">Distance Check</th>
-                <th className="py-2">Last Event (Dual Clock)</th>
+                <th className="py-2">Last Event (LT)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -555,7 +622,12 @@ export default function TeamMonitorPanel({
                         </span>
                         {rep.last_is_late && (
                           <span className="rounded-full bg-minor px-2 py-0.5 text-[10px] font-bold text-white">
-                            Late Check-In
+                            Late (3:00 LT)
+                          </span>
+                        )}
+                        {rep.last_is_early_checkout && (
+                          <span className="rounded-full bg-minor px-2 py-0.5 text-[10px] font-bold text-white">
+                            Early Out (11:30 LT)
                           </span>
                         )}
                       </div>
@@ -583,8 +655,8 @@ export default function TeamMonitorPanel({
                     <td className="py-3 text-xs text-slate-500">
                       {dual ? (
                         <div>
-                          <div className="font-medium text-major">{dual.gregorian}</div>
-                          <div className="text-[11px] text-slate-400">{dual.ethiopian}</div>
+                          <div className="font-bold text-minor-dark">{dual.ethiopian}</div>
+                          <div className="text-[11px] text-slate-400">{dual.gregorian}</div>
                         </div>
                       ) : (
                         '—'
@@ -593,49 +665,6 @@ export default function TeamMonitorPanel({
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* 30-Day Monthly Conversion Summary */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-major">
-          <TrendingUp className="h-5 w-5 text-minor" /> 30-Day Conversion & QR Approval Summary
-        </h2>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="py-2 pr-4">PASA / Representative</th>
-                <th className="py-2 pr-4">Territory</th>
-                <th className="py-2 pr-4">Check-ins (In-Range)</th>
-                <th className="py-2 pr-4">QR Leads / Monthly Target</th>
-                <th className="py-2 pr-4">Pending</th>
-                <th className="py-2 pr-4">Approved</th>
-                <th className="py-2 pr-4">Rejected</th>
-                <th className="py-2">Approval Rate</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredPerformance.map((row) => (
-                <tr key={row.rep_id}>
-                  <td className="py-3 pr-4 font-semibold text-major">{row.full_name}</td>
-                  <td className="py-3 pr-4 text-xs text-slate-600">{row.region_name ?? 'Unassigned'}</td>
-                  <td className="py-3 pr-4 text-slate-700">
-                    {row.checkins_30d}{' '}
-                    <span className="text-xs text-slate-500">({row.in_geofence_30d} in range)</span>
-                  </td>
-                  <td className="py-3 pr-4 text-slate-700">
-                    {row.total_merchants} / {row.monthly_merchant_target}
-                  </td>
-                  <td className="py-3 pr-4 font-medium text-minor-dark">{row.pending_review_count}</td>
-                  <td className="py-3 pr-4 font-bold text-major">{row.approved_count}</td>
-                  <td className="py-3 pr-4 text-minor-dark">{row.rejected_count}</td>
-                  <td className="py-3 font-bold text-major">{row.approval_rate_pct}%</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>

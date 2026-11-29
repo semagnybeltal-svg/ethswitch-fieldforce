@@ -6,7 +6,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Activity,
-  QrCode,
+  Wrench,
   Users,
   MessageSquarePlus,
 } from 'lucide-react';
@@ -126,11 +126,12 @@ export default function DashboardOverviewPage() {
   const activeToday = latestStatuses.filter(
     (r) => r.current_status === 'checked_in' || r.current_status === 'in_field'
   ).length;
-  const lateToday = latestStatuses.filter((r) => r.last_is_late).length;
-  const totalPitchesToday = targetPerformance.reduce((a, r) => a + r.visits_today, 0);
+  const lateOrEarlyToday = latestStatuses.filter(
+    (r) => r.last_is_late || r.last_is_early_checkout
+  ).length;
+  const totalVisitsToday = targetPerformance.reduce((a, r) => a + r.visits_today, 0);
   const totalTargetToday = targetPerformance.reduce((a, r) => a + (r.daily_visit_target || 8), 0);
-  const totalDemosMonth = targetPerformance.reduce((a, r) => a + r.demos_month, 0);
-  const totalBankSlaOver5d = targetPerformance.reduce((a, r) => a + r.pending_over_5d_count, 0);
+  const totalConvincedToday = targetPerformance.reduce((a, r) => a + r.convinced_today, 0);
 
   return (
     <div className="space-y-6">
@@ -140,30 +141,30 @@ export default function DashboardOverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase text-slate-500">
-            {isManager ? 'Active PASAs Today' : 'My Pitches Today'}
+            {isManager ? 'Active Reps Today' : 'My Visits Today'}
           </p>
           <p className="mt-1 text-2xl font-extrabold text-major">
             {isManager
               ? `${activeToday} / ${latestStatuses.length}`
-              : `${totalPitchesToday} / ${totalTargetToday}`}
+              : `${totalVisitsToday} / ${totalTargetToday}`}
           </p>
         </div>
 
         <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase text-slate-500">
-            {isManager ? 'Team Pitches Today' : 'My ETB 1 Demos (Month)'}
+            {isManager ? 'Team Visits Today' : 'Convinced Today'}
           </p>
           <p className="mt-1 text-2xl font-extrabold text-major">
-            {isManager ? `${totalPitchesToday} / ${totalTargetToday}` : totalDemosMonth}
+            {isManager ? `${totalVisitsToday} / ${totalTargetToday}` : totalConvincedToday}
           </p>
         </div>
 
-        <div className="rounded-xl border-l-4 border-minor bg-white p-5 shadow-sm">
+        <div className="rounded-xl border-l-4 border-major bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase text-slate-500">
-            {isManager ? 'ETB 1 Demos (Month)' : 'Bank SLA Over 5 Days'}
+            {isManager ? 'Convinced Today' : 'Monthly Target'}
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-minor-dark">
-            {isManager ? totalDemosMonth : totalBankSlaOver5d}
+          <p className="mt-1 text-2xl font-extrabold text-major">
+            {isManager ? totalConvincedToday : `${profile.monthly_visit_target || 160} visits`}
           </p>
         </div>
 
@@ -173,7 +174,7 @@ export default function DashboardOverviewPage() {
         </div>
       </div>
 
-      {/* For Sales Rep: Quick Daily Attendance right on Overview */}
+      {/* For Sales Rep: Quick 3:00 LT / 11:30 LT Attendance right on Overview */}
       {profile.role === 'sales_rep' && (
         <AttendancePanel profile={profile} recentHistory={history} onEventRecorded={loadData} />
       )}
@@ -186,26 +187,26 @@ export default function DashboardOverviewPage() {
         role={profile.role}
       />
 
-      {/* Manager Attention Strip (Only Relevant Alerts — Full Details on Next Pages) */}
-      {isManager && (issues.length > 0 || lateToday > 0 || totalBankSlaOver5d > 0) && (
+      {/* Manager Attention Strip */}
+      {isManager && (issues.length > 0 || lateOrEarlyToday > 0) && (
         <section className="rounded-xl border border-minor/40 bg-minor-soft/40 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-minor" />
               <div>
-                <h3 className="text-sm font-bold text-major">Attention Required Today</h3>
+                <h3 className="text-sm font-bold text-major">Supervisor Attention Required Today</h3>
                 <p className="mt-0.5 text-xs text-slate-700">
-                  {lateToday > 0 && `${lateToday} late check-in(s) · `}
-                  {totalBankSlaOver5d > 0 && `${totalBankSlaOver5d} referral(s) pending bank > 5 days · `}
+                  {lateOrEarlyToday > 0 &&
+                    `${lateOrEarlyToday} late check-in (after 3:00 LT) or early check-out (before 11:30 LT) · `}
                   {issues.length > 0 && `${issues.length} open field issue(s) waiting for response`}
                 </p>
               </div>
             </div>
             <Link
-              href="/dashboard/activity"
+              href="/dashboard/team"
               className="inline-flex items-center gap-1.5 rounded-lg bg-major px-3.5 py-2 text-xs font-semibold text-white hover:bg-major-dark"
             >
-              Inspect Rep Activities <ArrowRight className="h-3.5 w-3.5" />
+              Review Attendance & Team <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </section>
@@ -226,12 +227,12 @@ export default function DashboardOverviewPage() {
             <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
           </div>
           <h3 className="mt-3 text-sm font-bold text-major">
-            {isManager ? 'Rep Activity Monitor' : 'Log Pitch & Telegram Report'}
+            {isManager ? 'Rep Activity Monitor' : 'Log Merchant Visits & Plan'}
           </h3>
           <p className="mt-1 text-xs text-slate-500">
             {isManager
-              ? 'Review every individual sales rep check-in, pitch, map pin, and next-day plan.'
-              : 'Submit EthQR pitches, drop client locations, manage follow-ups, and copy Telegram wrap-up.'}
+              ? 'Approve or flag check-ins, inspect every merchant visit, map pin, and next-day plan.'
+              : 'Submit merchant communication reports, drop client map pins, and save tomorrow’s plan.'}
           </p>
         </Link>
 
@@ -240,12 +241,12 @@ export default function DashboardOverviewPage() {
           className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-minor"
         >
           <div className="flex items-center justify-between">
-            <QrCode className="h-5 w-5 text-major" />
+            <Wrench className="h-5 w-5 text-major" />
             <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
           </div>
-          <h3 className="mt-3 text-sm font-bold text-major">EthQR Pipeline & Field Issues</h3>
+          <h3 className="mt-3 text-sm font-bold text-major">Field Issues & Escalations</h3>
           <p className="mt-1 text-xs text-slate-500">
-            Manage QR registrations, scan merchant codes, and report or resolve field escalations.
+            Report urgent blockers from the field or respond and resolve open escalations.
           </p>
         </Link>
 
@@ -259,12 +260,12 @@ export default function DashboardOverviewPage() {
               <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
             </div>
             <h3 className="mt-3 text-sm font-bold text-major">
-              {profile.role === 'bd_manager' ? 'Team Control & Email Accounts' : 'My Supervised Team'}
+              {profile.role === 'bd_manager' ? 'Team Control & Email Accounts' : 'Attendance Control & Team'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               {profile.role === 'bd_manager'
-                ? 'Add sales reps by email, assign supervisors & 57 zones, and adjust targets.'
-                : 'Track your team targets, attendance windows, and Telegram summaries.'}
+                ? 'Add sales reps by email, assign supervisors & 57 zones, and control attendance & targets.'
+                : 'Control your team’s 3:00 LT / 11:30 LT check-in and check-out logs and track targets.'}
             </p>
           </Link>
         )}

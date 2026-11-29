@@ -2,12 +2,10 @@
 export type RepStatus = 'checked_in' | 'in_field' | 'on_break' | 'checked_out';
 export type AttendanceReviewStatus = 'pending' | 'approved' | 'flagged';
 export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
-export type EngagementStage = 'visited' | 'interested' | 'referred' | 'onboarded' | 'active';
 export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
 export type NotificationType =
   | 'attendance_alert'
-  | 'attendance_review'
   | 'visit_report'
   | 'field_issue'
   | 'issue_update'
@@ -30,10 +28,10 @@ export interface Profile {
   role: UserRole;
   supervisor_id: string | null;
   assigned_location_id: string | null;
-  early_checkout_allowed_date: string | null;
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
+  monthly_merchant_target: number;
   locations?: LocationRecord | null;
 }
 
@@ -47,6 +45,7 @@ export interface StaffInvitationRecord {
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
+  monthly_merchant_target: number;
   status: 'pending' | 'activated';
   created_at: string;
 }
@@ -71,10 +70,10 @@ export interface StatusHistoryRecord {
   distance_meters: number | null;
   within_geofence: boolean | null;
   location_verified: boolean;
-  is_late: boolean;
-  is_early_checkout: boolean;
-  review_status: AttendanceReviewStatus;
-  supervisor_note: string | null;
+  is_late?: boolean;
+  is_early_checkout?: boolean;
+  review_status?: AttendanceReviewStatus;
+  supervisor_note?: string | null;
   notes: string | null;
 }
 
@@ -92,13 +91,8 @@ export interface MerchantVisitRecord {
   communication_notes: string;
   client_location_note: string | null;
   client_maps_url: string | null;
-  ethqr_demo_done: boolean;
-  payment_methods: string[];
-  engagement_stage: EngagementStage;
   selected_institution: string | null;
-  referral_id: string | null;
-  referred_at: string | null;
-  neutrality_declared: boolean;
+  neutrality_declared?: boolean;
   latitude: number | null;
   longitude: number | null;
   distance_meters: number | null;
@@ -161,31 +155,25 @@ export interface RepTargetPerformance {
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
+  monthly_merchant_target: number;
   visits_today: number;
   convinced_today: number;
   follow_ups_today: number;
   not_interested_today: number;
-  demos_today: number;
   same_spot_today: number;
   out_of_zone_today: number;
   visits_week: number;
   convinced_week: number;
   follow_ups_week: number;
   not_interested_week: number;
-  demos_week: number;
   same_spot_week: number;
   out_of_zone_week: number;
   visits_month: number;
   convinced_month: number;
   follow_ups_month: number;
   not_interested_month: number;
-  demos_month: number;
   same_spot_month: number;
   out_of_zone_month: number;
-  referred_month: number;
-  onboarded_month: number;
-  active_month: number;
-  pending_over_5d_count: number;
   open_issues_count: number;
   last_visit_at: string | null;
 }
@@ -195,11 +183,10 @@ export interface RepLatestStatus {
   full_name: string;
   email: string;
   assigned_location_id: string | null;
-  early_checkout_allowed_date: string | null;
   assigned_location_name: string | null;
   region_name: string | null;
   assigned_radius_meters: number | null;
-  last_event_id: string | null;
+  last_event_id?: string | null;
   current_status: RepStatus | null;
   last_event_at: string | null;
   last_latitude: number | null;
@@ -207,8 +194,8 @@ export interface RepLatestStatus {
   last_distance_meters: number | null;
   last_within_geofence: boolean | null;
   last_location_verified: boolean | null;
-  last_is_late: boolean;
-  last_is_early_checkout: boolean;
-  last_review_status: AttendanceReviewStatus;
-  last_supervisor_note: string | null;
+  last_is_late?: boolean;
+  last_is_early_checkout?: boolean;
+  last_review_status?: AttendanceReviewStatus;
+  last_supervisor_note?: string | null;
 }

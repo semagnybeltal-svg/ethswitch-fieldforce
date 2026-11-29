@@ -17,11 +17,11 @@ export default function DashboardNav({ role }: { role: UserRole }) {
     },
     {
       href: '/dashboard/activity',
-      label: isManager ? 'Attendance & Rep Activity' : 'Field Reports & Plan',
+      label: isManager ? 'Rep Activity Monitor' : 'My Field Reports',
       icon: Activity,
     },
     {
-      href: '/dashboard/issues',
+      href: '/dashboard/merchants',
       label: 'Field Issues',
       icon: Wrench,
     },
@@ -29,7 +29,7 @@ export default function DashboardNav({ role }: { role: UserRole }) {
       ? [
           {
             href: '/dashboard/team',
-            label: role === 'bd_manager' ? 'Team Control & Emails' : 'My Team',
+            label: role === 'bd_manager' ? 'Team Control & Emails' : 'Attendance & Team',
             icon: Users,
           },
         ]

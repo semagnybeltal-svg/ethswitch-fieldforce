@@ -7,7 +7,7 @@ import DashboardNav from '@/components/DashboardNav';
 import type { UserRole } from '@/types/database';
 
 const ROLE_LABELS: Record<string, string> = {
-  sales_rep: 'PASA · Sales Representative',
+  sales_rep: 'Sales Representative',
   sales_supervisor: 'Sales Supervisor',
   bd_manager: 'Business Development Manager',
 };
@@ -47,10 +47,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
               />
               <span className="hidden items-center gap-1.5 border-l border-slate-200 pl-2.5 sm:inline-flex">
                 <span className="text-sm font-extrabold tracking-tight text-major">
-                  Ethio<span className="text-minor">Pay</span>
-                </span>
-                <span className="rounded bg-major-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-major">
-                  EthQR FieldForce
+                  Field<span className="text-minor">Force</span>
                 </span>
               </span>
             </Link>

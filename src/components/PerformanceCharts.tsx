@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { BarChart3, TrendingUp, Filter } from 'lucide-react';
+import { BarChart3, TrendingUp, PieChart } from 'lucide-react';
 import { getEthiopiaDateISO } from '@/lib/geo';
 import type {
   DailyTrendPoint,
@@ -36,25 +36,23 @@ export default function PerformanceCharts({
   const [period, setPeriod] = useState<PeriodKey>('daily');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
-  // 1. Aggregate 14-Day Trend Data
   const dailySeries = useMemo(() => {
     const days = getLast14EthiopiaDays();
-    const map = new Map<string, { pitches: number; convinced: number; demos: number }>();
-    days.forEach((d) => map.set(d, { pitches: 0, convinced: 0, demos: 0 }));
+    const map = new Map<string, { pitches: number; convinced: number }>();
+    days.forEach((d) => map.set(d, { pitches: 0, convinced: 0 }));
 
     trendRows.forEach((row) => {
       const bucket = map.get(row.day_date);
       if (bucket) {
         bucket.pitches += row.total_pitches;
         bucket.convinced += row.convinced_count;
-        bucket.demos += row.demos_count;
       }
     });
 
     return days.map((date) => ({
       date,
       label: date.slice(5),
-      ...(map.get(date) ?? { pitches: 0, convinced: 0, demos: 0 }),
+      ...(map.get(date) ?? { pitches: 0, convinced: 0 }),
     }));
   }, [trendRows]);
 
@@ -62,31 +60,23 @@ export default function PerformanceCharts({
   const activeDay =
     dailySeries.find((d) => d.date === selectedDay) ?? dailySeries[dailySeries.length - 1];
 
-  // 2. EthQR Activation Funnel Data
-  const funnelSteps = useMemo(() => {
+  const outcomeSteps = useMemo(() => {
     const total = visits.length;
-    const demos = visits.filter((v) => v.ethqr_demo_done).length;
-    const referred = visits.filter((v) => v.engagement_stage !== 'visited').length;
-    const qrIssued = visits.filter((v) =>
-      ['qr_issued', 'first_payment', 'active'].includes(v.engagement_stage)
-    ).length;
-    const firstPay = visits.filter((v) =>
-      ['first_payment', 'active'].includes(v.engagement_stage)
-    ).length;
-    const active = visits.filter((v) => v.engagement_stage === 'active').length;
+    const convinced = visits.filter((v) => v.outcome === 'convinced').length;
+    const followUp = visits.filter((v) => v.outcome === 'follow_up').length;
+    const notInterested = visits.filter((v) => v.outcome === 'not_interested').length;
+    const inZone = visits.filter((v) => v.within_geofence === true).length;
 
     const base = Math.max(1, total);
     return [
-      { label: 'Merchants Pitched', count: total, pct: total > 0 ? 100 : 0, color: 'bg-major' },
-      { label: 'ETB 1 Live Demo', count: demos, pct: Math.round((demos / base) * 100), color: 'bg-minor' },
-      { label: 'Referred to Bank/Wallet', count: referred, pct: Math.round((referred / base) * 100), color: 'bg-major' },
-      { label: 'EthQR Issued', count: qrIssued, pct: Math.round((qrIssued / base) * 100), color: 'bg-minor' },
-      { label: 'First EthQR Payment', count: firstPay, pct: Math.round((firstPay / base) * 100), color: 'bg-major' },
-      { label: 'Active (30 Days)', count: active, pct: Math.round((active / base) * 100), color: 'bg-minor' },
+      { label: 'Total Merchant Visits', count: total, pct: total > 0 ? 100 : 0, color: 'bg-major' },
+      { label: 'Convinced Merchants', count: convinced, pct: Math.round((convinced / base) * 100), color: 'bg-major' },
+      { label: 'Interested — Follow-Up', count: followUp, pct: Math.round((followUp / base) * 100), color: 'bg-minor' },
+      { label: 'Not Interested Yet', count: notInterested, pct: Math.round((notInterested / base) * 100), color: 'bg-slate-400' },
+      { label: 'Verified In-Zone Visits', count: inZone, pct: Math.round((inZone / base) * 100), color: 'bg-major' },
     ];
   }, [visits]);
 
-  // 3. Rep Target Progress Chart Data
   const repBars = useMemo(() => {
     return targetPerformance.map((r) => {
       const done =
@@ -101,12 +91,6 @@ export default function PerformanceCharts({
           : period === 'weekly'
           ? r.weekly_visit_target || 40
           : r.monthly_visit_target || 160;
-      const convinced =
-        period === 'daily'
-          ? r.convinced_today
-          : period === 'weekly'
-          ? r.convinced_week
-          : r.convinced_month;
       const pct = target > 0 ? Math.min(100, Math.round((done / target) * 100)) : 0;
       return {
         id: r.rep_id,
@@ -114,13 +98,11 @@ export default function PerformanceCharts({
         region: r.region_name ?? 'Unassigned',
         done,
         target,
-        convinced,
         pct,
       };
     });
   }, [targetPerformance, period]);
 
-  // SVG coordinates for the 14-day trend chart
   const chartWidth = 640;
   const chartHeight = 200;
   const padX = 28;
@@ -146,11 +128,11 @@ export default function PerformanceCharts({
             <h2 className="flex items-center gap-2 text-base font-bold text-major">
               <TrendingUp className="h-5 w-5 text-minor" />
               {role === 'sales_rep'
-                ? 'My 14-Day Sales Progress Trend'
+                ? 'My 14-Day Sales Progress Graph'
                 : '14-Day Sales Performance Progress'}
             </h2>
             <p className="text-xs text-slate-500">
-              Navy bars = Total Merchant Pitches · Orange line = Convinced Merchants. Tap any day to inspect.
+              Navy bars = Total Merchant Visits · Orange line = Convinced Merchants. Tap any day to inspect.
             </p>
           </div>
 
@@ -158,13 +140,10 @@ export default function PerformanceCharts({
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-major-soft/60 px-3 py-1.5 text-xs">
               <span className="font-bold text-major">{activeDay.date}</span>
               <span className="text-major">
-                Pitches: <strong>{activeDay.pitches}</strong>
+                Visits: <strong>{activeDay.pitches}</strong>
               </span>
               <span className="text-minor-dark">
                 Convinced: <strong>{activeDay.convinced}</strong>
-              </span>
-              <span className="text-slate-600">
-                ETB 1 Demos: <strong>{activeDay.demos}</strong>
               </span>
             </div>
           )}
@@ -177,7 +156,6 @@ export default function PerformanceCharts({
             role="img"
             aria-label="14-Day Sales Performance Graph"
           >
-            {/* Horizontal grid lines */}
             {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
               const y = padY + innerH - ratio * innerH;
               const val = Math.round(maxDailyVal * ratio);
@@ -198,7 +176,6 @@ export default function PerformanceCharts({
               );
             })}
 
-            {/* Pitch Bars (Deep Navy) */}
             {dailySeries.map((d, i) => {
               const barW = Math.max(12, stepX * 0.52);
               const barH = (d.pitches / maxDailyVal) * innerH;
@@ -235,7 +212,6 @@ export default function PerformanceCharts({
               );
             })}
 
-            {/* Convinced Trend Line (EthSwitch Orange) */}
             <polyline
               fill="none"
               stroke="#E87722"
@@ -245,7 +221,6 @@ export default function PerformanceCharts({
               points={linePoints}
             />
 
-            {/* Convinced Data Dots */}
             {dailySeries.map((d, i) => {
               const x = padX + i * stepX + stepX / 2;
               const y = padY + innerH - (d.convinced / maxDailyVal) * innerH;
@@ -268,21 +243,19 @@ export default function PerformanceCharts({
         </div>
       </section>
 
-      {/* Graph 2: EthQR Activation Funnel Progress */}
+      {/* Graph 2: Merchant Persuasion Outcomes */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-major">
-              <Filter className="h-4 w-4 text-minor" /> EthQR Activation Funnel
-            </h2>
-            <p className="text-xs text-slate-500">
-              Conversion from initial pitch through ETB 1 demo to 30-day active merchant.
-            </p>
-          </div>
+        <div className="mb-4">
+          <h2 className="flex items-center gap-2 text-base font-bold text-major">
+            <PieChart className="h-4 w-4 text-minor" /> Merchant Persuasion Breakdown
+          </h2>
+          <p className="text-xs text-slate-500">
+            Distribution of communication outcomes and verified field territory visits.
+          </p>
         </div>
 
         <div className="space-y-3">
-          {funnelSteps.map((step) => (
+          {outcomeSteps.map((step) => (
             <div key={step.label}>
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="text-major">{step.label}</span>
@@ -307,10 +280,10 @@ export default function PerformanceCharts({
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-major">
               <BarChart3 className="h-4 w-4 text-minor" />
-              {role === 'sales_rep' ? 'My Target Progress' : 'Target Achievement by PASA'}
+              {role === 'sales_rep' ? 'My Target Progress' : 'Target Achievement by Sales Rep'}
             </h2>
             <p className="text-xs text-slate-500">
-              Navy = On Track (70%+) · Orange = Needs Push.
+              Navy = On Track (70%+) · Orange = Needs Coaching.
             </p>
           </div>
 

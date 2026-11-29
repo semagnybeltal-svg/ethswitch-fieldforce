@@ -9,9 +9,13 @@ import {
   CalendarCheck,
   MapPin,
   ExternalLink,
+  CheckCircle2,
+  Flag,
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import { formatDistance, formatDualEthiopianClock } from '@/lib/geo';
 import type {
+  AttendanceReviewStatus,
   DailyPlanRecord,
   FieldIssueRecord,
   MerchantVisitRecord,
@@ -23,6 +27,9 @@ type ActivityKind = 'all' | 'attendance' | 'pitch' | 'issue' | 'plan';
 
 interface TimelineItem {
   id: string;
+  rawEventId?: string;
+  reviewStatus?: AttendanceReviewStatus;
+  supervisorNote?: string | null;
   kind: Exclude<ActivityKind, 'all'>;
   timestamp: string;
   repId: string;
@@ -41,6 +48,7 @@ export default function RepActivityMonitor({
   issues,
   plans,
   isBdManager,
+  onUpdated,
 }: {
   reps: RepLatestStatus[];
   statusLogs: StatusHistoryRecord[];
@@ -48,15 +56,35 @@ export default function RepActivityMonitor({
   issues: FieldIssueRecord[];
   plans: DailyPlanRecord[];
   isBdManager: boolean;
+  onUpdated?: () => void;
 }) {
   const [selectedRepId, setSelectedRepId] = useState<string>('all');
   const [kindFilter, setKindFilter] = useState<ActivityKind>('all');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const repMap = useMemo(() => {
     const m = new Map<string, RepLatestStatus>();
     reps.forEach((r) => m.set(r.rep_id, r));
     return m;
   }, [reps]);
+
+  async function handleReviewAttendance(eventId: string, nextStatus: AttendanceReviewStatus) {
+    setSavingId(eventId);
+    const supabase = createClient();
+    const { error } = await supabase.rpc('review_attendance_event', {
+      p_event_id: eventId,
+      p_review_status: nextStatus,
+      p_supervisor_note: noteDrafts[eventId]?.trim() || null,
+    });
+    setSavingId(null);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    setNoteDrafts((prev) => ({ ...prev, [eventId]: '' }));
+    onUpdated?.();
+  }
 
   const timeline = useMemo<TimelineItem[]>(() => {
     const items: TimelineItem[] = [];
@@ -66,27 +94,37 @@ export default function RepActivityMonitor({
       const badges: { text: string; tone: 'major' | 'minor' }[] = [
         { text: s.status.replace('_', ' '), tone: 'major' },
       ];
-      if (s.is_late) badges.push({ text: 'Late Check-In', tone: 'minor' });
+      if (s.is_late) badges.push({ text: 'Late (After 3:00 LT)', tone: 'minor' });
+      if (s.is_early_checkout) badges.push({ text: 'Early Out (Before 11:30 LT)', tone: 'minor' });
       if (s.distance_meters !== null) {
         badges.push({
           text: `${formatDistance(s.distance_meters)} ${s.within_geofence ? '(In range)' : '(Out of zone)'}`,
           tone: s.within_geofence ? 'major' : 'minor',
         });
       }
+      if (s.review_status && s.review_status !== 'pending') {
+        badges.push({
+          text: `Supervisor: ${s.review_status}`,
+          tone: s.review_status === 'approved' ? 'major' : 'minor',
+        });
+      }
 
       items.push({
         id: `att-${s.id}`,
+        rawEventId: s.id,
+        reviewStatus: s.review_status ?? 'pending',
+        supervisorNote: s.supervisor_note ?? null,
         kind: 'attendance',
         timestamp: s.recorded_at,
         repId: s.rep_id,
         repName: rep?.full_name ?? 'Sales Rep',
         repZone: rep?.region_name ?? 'Unassigned',
         title: `Attendance: ${s.status.replace('_', ' ').toUpperCase()}`,
-        detail: s.notes ? `Note: ${s.notes}` : 'GPS-verified field attendance stamp.',
+        detail: s.notes ? `Rep Note: ${s.notes}` : 'GPS-verified attendance stamp.',
         badges,
         mapUrl:
           s.latitude !== null && s.longitude !== null
-            ? `https://www.google.com/maps?q=${s.latitude},${s.longitude}`
+            ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){s.latitude},${s.longitude}`
             : null,
       });
     });
@@ -94,9 +132,8 @@ export default function RepActivityMonitor({
     visits.forEach((v) => {
       const rep = repMap.get(v.rep_id);
       const badges: { text: string; tone: 'major' | 'minor' }[] = [
-        { text: v.engagement_stage.replace('_', ' '), tone: 'major' },
+        { text: v.outcome.replace('_', ' '), tone: v.outcome === 'convinced' ? 'major' : 'minor' },
       ];
-      if (v.ethqr_demo_done) badges.push({ text: 'ETB 1 Demo', tone: 'minor' });
       if (v.same_spot_flag) badges.push({ text: 'Same-Spot GPS Flag', tone: 'minor' });
       if (v.within_geofence === false) badges.push({ text: 'Out-of-Zone', tone: 'minor' });
 
@@ -104,7 +141,7 @@ export default function RepActivityMonitor({
         v.client_maps_url && /^https?:\/\//i.test(v.client_maps_url.trim())
           ? v.client_maps_url.trim()
           : v.latitude !== null && v.longitude !== null
-          ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}`
+          ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){v.latitude},${v.longitude}`
           : null;
 
       items.push({
@@ -114,10 +151,10 @@ export default function RepActivityMonitor({
         repId: v.rep_id,
         repName: v.rep?.full_name ?? rep?.full_name ?? 'Sales Rep',
         repZone: rep?.region_name ?? 'Unassigned',
-        title: `Pitch: ${v.business_name} (${v.business_type})`,
+        title: `Merchant Visit: ${v.business_name} (${v.business_type})`,
         detail: [
           v.communication_notes,
-          v.selected_institution ? `Chosen Bank/Wallet: ${v.selected_institution}` : null,
+          v.selected_institution ? `Preferred Bank/Wallet: ${v.selected_institution}` : null,
           v.client_location_note ? `Location: ${v.client_location_note}` : null,
         ]
           .filter(Boolean)
@@ -145,7 +182,7 @@ export default function RepActivityMonitor({
         badges,
         mapUrl:
           i.latitude !== null && i.longitude !== null
-            ? `https://www.google.com/maps?q=${i.latitude},${i.longitude}`
+            ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){i.latitude},${i.longitude}`
             : null,
       });
     });
@@ -160,7 +197,7 @@ export default function RepActivityMonitor({
         repName: rep?.full_name ?? 'Sales Rep',
         repZone: rep?.region_name ?? 'Unassigned',
         title: `Next-Day Plan (${p.plan_date}): ${p.target_area}`,
-        detail: `Follow-ups planned: ${p.follow_ups_scheduled} · Target activations: ${p.target_activations}${
+        detail: `Follow-ups planned: ${p.follow_ups_scheduled} · Target conversions: ${p.target_activations}${
           p.support_required ? ` · Support needed: ${p.support_required}` : ''
         }`,
         badges: [{ text: 'Next-Day Plan', tone: 'major' }],
@@ -191,8 +228,8 @@ export default function RepActivityMonitor({
           </h2>
           <p className="mt-1 text-xs text-slate-500">
             {isBdManager
-              ? 'BD Manager Control: inspect every attendance check-in, pitch report, client location, issue, and daily plan across all territories.'
-              : 'Sales Supervisor Monitor: inspect every field action taken by your assigned sales representatives.'}
+              ? 'BD Manager Control: monitor and control every check-in/out (3:00 LT / 11:30 LT), merchant visit, client location pin, issue, and plan.'
+              : 'Sales Supervisor Monitor: control your assigned team check-in/out (3:00 LT / 11:30 LT) and inspect every field activity.'}
           </p>
         </div>
 
@@ -214,8 +251,8 @@ export default function RepActivityMonitor({
             {(
               [
                 { id: 'all', label: 'All' },
-                { id: 'attendance', label: 'Attendance' },
-                { id: 'pitch', label: 'Pitches' },
+                { id: 'attendance', label: 'Check-In/Out' },
+                { id: 'pitch', label: 'Visits' },
                 { id: 'issue', label: 'Issues' },
                 { id: 'plan', label: 'Plans' },
               ] as { id: ActivityKind; label: string }[]
@@ -267,22 +304,64 @@ export default function RepActivityMonitor({
                       </div>
                       <p className="mt-1 text-sm font-semibold text-major">{item.title}</p>
                       <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>
-                      {item.mapUrl && (
-                        <a
-                          href={item.mapUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1.5 inline-flex items-center gap-1 rounded bg-major-soft px-2 py-0.5 text-[11px] font-semibold text-major hover:bg-major hover:text-white"
-                        >
-                          <MapPin className="h-3 w-3 text-minor" /> Verify Pin on Map{' '}
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                      {item.supervisorNote && (
+                        <p className="mt-1 rounded bg-major-soft/60 px-2 py-1 text-xs text-major">
+                          <strong>Supervisor Note:</strong> {item.supervisorNote}
+                        </p>
                       )}
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {item.mapUrl && (
+                          <a
+                            href={item.mapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded bg-major-soft px-2 py-1 text-[11px] font-semibold text-major hover:bg-major hover:text-white"
+                          >
+                            <MapPin className="h-3 w-3 text-minor" /> Verify Pin on Map{' '}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+
+                        {/* Supervisor / BDM Attendance Control Buttons */}
+                        {item.kind === 'attendance' && item.rawEventId && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={noteDrafts[item.rawEventId] ?? ''}
+                              onChange={(e) =>
+                                setNoteDrafts((prev) => ({
+                                  ...prev,
+                                  [item.rawEventId!]: e.target.value,
+                                }))
+                              }
+                              placeholder="Supervisor remark..."
+                              className="w-40 rounded border border-slate-300 px-2 py-1 text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingId === item.rawEventId}
+                              onClick={() => void handleReviewAttendance(item.rawEventId!, 'approved')}
+                              className="inline-flex items-center gap-1 rounded bg-major px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3 w-3" /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === item.rawEventId}
+                              onClick={() => void handleReviewAttendance(item.rawEventId!, 'flagged')}
+                              className="inline-flex items-center gap-1 rounded bg-minor px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
+                            >
+                              <Flag className="h-3 w-3" /> Flag
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="text-right text-[11px] text-slate-500">
-                    <div className="font-semibold text-major">{dual.gregorian}</div>
-                    <div>{dual.ethiopian}</div>
+                    <div className="font-bold text-minor-dark">{dual.ethiopian}</div>
+                    <div className="text-major">{dual.gregorian}</div>
                     <div className="text-slate-400">
                       {new Date(item.timestamp).toLocaleDateString()}
                     </div>

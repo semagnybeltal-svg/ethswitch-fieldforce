@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { CalendarCheck, Send } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getEthiopiaDateISO } from '@/lib/geo';
 import VisitReportPanel from '@/components/VisitReportPanel';
-import DailyWrapUpPanel from '@/components/DailyWrapUpPanel';
 import RepActivityMonitor from '@/components/RepActivityMonitor';
 import type {
   DailyPlanRecord,
@@ -25,6 +25,14 @@ export default function FieldActivityPage() {
   const [reps, setReps] = useState<RepLatestStatus[]>([]);
   const [targetPerformance, setTargetPerformance] = useState<RepTargetPerformance[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Next Working Day Plan state (Sales Rep — no Telegram)
+  const [targetArea, setTargetArea] = useState('');
+  const [followUps, setFollowUps] = useState('3');
+  const [targetConversions, setTargetConversions] = useState('2');
+  const [supportRequired, setSupportRequired] = useState('');
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planMessage, setPlanMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const supabase = createClient();
@@ -63,12 +71,26 @@ export default function FieldActivityPage() {
         supabase.from('v_rep_target_performance').select('*'),
       ]);
 
+    const typedPlans = (planRows ?? []) as DailyPlanRecord[];
     setVisits((visitRows ?? []) as unknown as MerchantVisitRecord[]);
     setIssues((issueRows ?? []) as unknown as FieldIssueRecord[]);
-    setPlans((planRows ?? []) as DailyPlanRecord[]);
+    setPlans(typedPlans);
     setTargetPerformance((targetRows ?? []) as RepTargetPerformance[]);
 
     if (typedProfile.role === 'sales_rep') {
+      const todayISO = getEthiopiaDateISO();
+      const existingPlan = typedPlans.find(
+        (p) => p.rep_id === typedProfile.id && p.plan_date === todayISO
+      );
+      if (existingPlan) {
+        setTargetArea(existingPlan.target_area);
+        setFollowUps(String(existingPlan.follow_ups_scheduled));
+        setTargetConversions(String(existingPlan.target_activations));
+        setSupportRequired(existingPlan.support_required ?? '');
+      } else {
+        setTargetArea(typedProfile.locations?.name ?? '');
+      }
+
       const { data: statusRows } = await supabase
         .from('status_history')
         .select('*')
@@ -92,12 +114,40 @@ export default function FieldActivityPage() {
     void loadData();
   }, [loadData]);
 
+  async function handleSavePlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setSavingPlan(true);
+    setPlanMessage(null);
+
+    const supabase = createClient();
+    const { error } = await supabase.from('daily_plans').upsert(
+      {
+        rep_id: profile.id,
+        plan_date: getEthiopiaDateISO(),
+        target_area: targetArea.trim(),
+        follow_ups_scheduled: Math.max(0, parseInt(followUps, 10) || 0),
+        target_activations: Math.max(0, parseInt(targetConversions, 10) || 0),
+        support_required: supportRequired.trim() || null,
+        neutrality_declared: true,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'rep_id,plan_date' }
+    );
+
+    setSavingPlan(false);
+    if (error) {
+      setPlanMessage(`Could not save plan: ${error.message}`);
+      return;
+    }
+    setPlanMessage('Next working day plan saved for your supervisor.');
+    void loadData();
+  }
+
   if (loading || !profile) {
     return <div className="py-16 text-center text-sm text-slate-500">Loading field activities...</div>;
   }
 
-  const todayISO = getEthiopiaDateISO();
-  const todayPlan = plans.find((p) => p.rep_id === profile.id && p.plan_date === todayISO) ?? null;
   const ownTargetPerf = targetPerformance.find((r) => r.rep_id === profile.id) ?? null;
 
   if (profile.role === 'sales_rep') {
@@ -109,14 +159,89 @@ export default function FieldActivityPage() {
           targetPerf={ownTargetPerf}
           onVisitLogged={loadData}
         />
-        <DailyWrapUpPanel
-          profile={profile}
-          todayPlan={todayPlan}
-          history={history}
-          visits={visits}
-          issues={issues}
-          onSaved={loadData}
-        />
+
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-major">
+            <CalendarCheck className="h-5 w-5 text-minor" />
+            Next Working Day Field Plan
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Share your planned territory and follow-up goals with your Sales Supervisor.
+          </p>
+
+          <form
+            onSubmit={handleSavePlan}
+            className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3"
+          >
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Next Working Day Target Area *
+              </label>
+              <input
+                required
+                value={targetArea}
+                onChange={(e) => setTargetArea(e.target.value)}
+                placeholder="e.g., Bole Medhanialem / Bahir Dar Lakefront"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Follow-Ups Scheduled
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={followUps}
+                onChange={(e) => setFollowUps(e.target.value.replace(/[^0-9]/g, ''))}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Target Conversions
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={targetConversions}
+                onChange={(e) => setTargetConversions(e.target.value.replace(/[^0-9]/g, ''))}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Support Needed (Optional)
+              </label>
+              <input
+                value={supportRequired}
+                onChange={(e) => setSupportRequired(e.target.value)}
+                placeholder="Any supervisor support needed..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end sm:col-span-3">
+              <button
+                type="submit"
+                disabled={savingPlan}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-major px-4 py-2 text-xs font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {savingPlan ? 'Saving...' : 'Save Next-Day Plan'}
+              </button>
+            </div>
+          </form>
+
+          {planMessage && (
+            <p className="mt-3 rounded-lg bg-major-soft px-3 py-2 text-xs font-semibold text-major">
+              {planMessage}
+            </p>
+          )}
+        </section>
       </div>
     );
   }
@@ -130,6 +255,7 @@ export default function FieldActivityPage() {
         issues={issues}
         plans={plans}
         isBdManager={profile.role === 'bd_manager'}
+        onUpdated={loadData}
       />
     </div>
   );

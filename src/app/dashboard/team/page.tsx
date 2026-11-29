@@ -11,9 +11,9 @@ import type {
   MerchantVisitRecord,
   Profile,
   RepLatestStatus,
-  RepPerformance,
   RepTargetPerformance,
   StaffInvitationRecord,
+  StatusHistoryRecord,
   UserRole,
 } from '@/types/database';
 
@@ -23,12 +23,11 @@ export default function TeamControlPage() {
   const [invitations, setInvitations] = useState<StaffInvitationRecord[]>([]);
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [latestStatuses, setLatestStatuses] = useState<RepLatestStatus[]>([]);
+  const [statusLogs, setStatusLogs] = useState<StatusHistoryRecord[]>([]);
   const [targetPerformance, setTargetPerformance] = useState<RepTargetPerformance[]>([]);
-  const [performance, setPerformance] = useState<RepPerformance[]>([]);
   const [visits, setVisits] = useState<MerchantVisitRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // New Email Staff Invite Form (BD Manager)
   const [invName, setInvName] = useState('');
   const [invEmail, setInvEmail] = useState('');
   const [invRole, setInvRole] = useState<UserRole>('sales_rep');
@@ -37,12 +36,10 @@ export default function TeamControlPage() {
   const [invDaily, setInvDaily] = useState('8');
   const [invWeekly, setInvWeekly] = useState('40');
   const [invMonthly, setInvMonthly] = useState('160');
-  const [invQrMonthly, setInvQrMonthly] = useState('20');
   const [invSaving, setInvSaving] = useState(false);
   const [invFeedback, setInvFeedback] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Inline Edits for Existing Staff (BD Manager)
   const [edits, setEdits] = useState<Record<string, Partial<Profile>>>({});
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
 
@@ -74,16 +71,16 @@ export default function TeamControlPage() {
 
     const [
       { data: statusView },
+      { data: attendanceRows },
       { data: targetView },
-      { data: perfView },
       { data: visitRows },
       { data: locationRows },
       { data: staffRows },
       { data: inviteRows },
     ] = await Promise.all([
       supabase.from('v_rep_latest_status').select('*').order('full_name'),
+      supabase.from('status_history').select('*').order('recorded_at', { ascending: false }).limit(60),
       supabase.from('v_rep_target_performance').select('*').order('visits_today', { ascending: false }),
-      supabase.from('v_rep_performance').select('*').order('approved_count', { ascending: false }),
       supabase
         .from('merchant_visits')
         .select('*, rep:profiles!merchant_visits_rep_id_fkey(full_name, email)')
@@ -95,8 +92,8 @@ export default function TeamControlPage() {
     ]);
 
     setLatestStatuses((statusView ?? []) as RepLatestStatus[]);
+    setStatusLogs((attendanceRows ?? []) as StatusHistoryRecord[]);
     setTargetPerformance((targetView ?? []) as RepTargetPerformance[]);
-    setPerformance((perfView ?? []) as RepPerformance[]);
     setVisits((visitRows ?? []) as unknown as MerchantVisitRecord[]);
     setLocations((locationRows ?? []) as LocationRecord[]);
     setAllProfiles((staffRows ?? []) as unknown as Profile[]);
@@ -150,7 +147,7 @@ export default function TeamControlPage() {
         daily_visit_target: Math.max(0, parseInt(invDaily, 10) || 8),
         weekly_visit_target: Math.max(0, parseInt(invWeekly, 10) || 40),
         monthly_visit_target: Math.max(0, parseInt(invMonthly, 10) || 160),
-        monthly_merchant_target: Math.max(0, parseInt(invQrMonthly, 10) || 20),
+        monthly_merchant_target: 20,
         invited_by: profile?.id ?? null,
         status: 'pending',
       },
@@ -164,7 +161,7 @@ export default function TeamControlPage() {
     }
 
     setInvFeedback(
-      `Authorized ${invEmail.trim().toLowerCase()}! Copy the activation link below and send it to them so they can set their password and log in.`
+      `Authorized ${invEmail.trim().toLowerCase()}! Copy the activation link below and send it to them so they can set their password and sign in.`
     );
     setInvName('');
     setInvEmail('');
@@ -205,7 +202,6 @@ export default function TeamControlPage() {
         daily_visit_target: patch.daily_visit_target ?? p.daily_visit_target,
         weekly_visit_target: patch.weekly_visit_target ?? p.weekly_visit_target,
         monthly_visit_target: patch.monthly_visit_target ?? p.monthly_visit_target,
-        monthly_merchant_target: patch.monthly_merchant_target ?? p.monthly_merchant_target,
         updated_at: new Date().toISOString(),
       })
       .eq('id', p.id);
@@ -225,7 +221,6 @@ export default function TeamControlPage() {
 
   return (
     <div className="space-y-6">
-      {/* BD Manager Exclusive: Email Onboarding & Full Control Center */}
       {isBdManager && (
         <>
           <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -234,7 +229,7 @@ export default function TeamControlPage() {
               Onboard New Sales Rep or Supervisor (Email Login)
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Register a staff member&apos;s email here, assign their Sales Supervisor and EthSwitch zone, then share their activation link so they can create their password and sign in.
+              Register a staff email here, assign their Sales Supervisor and EthSwitch zone, then share their activation link so they can create their password and sign in.
             </p>
 
             <form
@@ -261,7 +256,7 @@ export default function TeamControlPage() {
                 onChange={(e) => setInvRole(e.target.value as UserRole)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-minor focus:outline-none"
               >
-                <option value="sales_rep">Sales Rep (PASA)</option>
+                <option value="sales_rep">Sales Representative</option>
                 <option value="sales_supervisor">Sales Supervisor</option>
                 <option value="bd_manager">BD Manager</option>
               </select>
@@ -302,40 +297,33 @@ export default function TeamControlPage() {
                 </optgroup>
               </select>
 
-              <div className="grid grid-cols-4 gap-1.5 sm:col-span-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:col-span-2">
                 <input
                   value={invDaily}
                   onChange={(e) => setInvDaily(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Daily Pitch Target"
-                  placeholder="Day"
+                  title="Daily Visit Target"
+                  placeholder="Daily"
                   className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
                 />
                 <input
                   value={invWeekly}
                   onChange={(e) => setInvWeekly(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Weekly Pitch Target"
-                  placeholder="Week"
+                  title="Weekly Visit Target"
+                  placeholder="Weekly"
                   className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
                 />
                 <input
                   value={invMonthly}
                   onChange={(e) => setInvMonthly(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Monthly Pitch Target"
-                  placeholder="Month"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
-                />
-                <input
-                  value={invQrMonthly}
-                  onChange={(e) => setInvQrMonthly(e.target.value.replace(/[^0-9]/g, ''))}
-                  title="Monthly QR Target"
-                  placeholder="QR/mo"
+                  title="Monthly Visit Target"
+                  placeholder="Monthly"
                   className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-xs"
                 />
               </div>
 
               <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
                 <span className="text-[11px] text-slate-500">
-                  Targets (left to right): Daily Pitches · Weekly Pitches · Monthly Pitches · Monthly QR
+                  Targets (left to right): Daily Visits · Weekly Visits · Monthly Visits
                 </span>
                 <button
                   type="submit"
@@ -408,7 +396,6 @@ export default function TeamControlPage() {
             )}
           </section>
 
-          {/* BD Manager Full Organization & Target Control Matrix */}
           <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="flex items-center gap-2 text-lg font-bold text-major">
               <Shield className="h-5 w-5 text-minor" />
@@ -426,7 +413,7 @@ export default function TeamControlPage() {
                     <th className="py-2 pr-3">Role</th>
                     <th className="py-2 pr-3">Sales Supervisor</th>
                     <th className="py-2 pr-3">Assigned Zone</th>
-                    <th className="py-2 pr-3">Targets (D / W / M / QR)</th>
+                    <th className="py-2 pr-3">Targets (Day / Week / Month)</th>
                     <th className="py-2">Action</th>
                   </tr>
                 </thead>
@@ -533,7 +520,7 @@ export default function TeamControlPage() {
                                   },
                                 }))
                               }
-                              className="w-11 rounded border border-slate-300 px-1 py-1 text-center"
+                              className="w-12 rounded border border-slate-300 px-1 py-1 text-center"
                             />
                             <input
                               type="number"
@@ -548,7 +535,7 @@ export default function TeamControlPage() {
                                   },
                                 }))
                               }
-                              className="w-11 rounded border border-slate-300 px-1 py-1 text-center"
+                              className="w-12 rounded border border-slate-300 px-1 py-1 text-center"
                             />
                             <input
                               type="number"
@@ -563,22 +550,7 @@ export default function TeamControlPage() {
                                   },
                                 }))
                               }
-                              className="w-12 rounded border border-slate-300 px-1 py-1 text-center"
-                            />
-                            <input
-                              type="number"
-                              min={0}
-                              value={draft.monthly_merchant_target ?? p.monthly_merchant_target}
-                              onChange={(e) =>
-                                setEdits((prev) => ({
-                                  ...prev,
-                                  [p.id]: {
-                                    ...prev[p.id],
-                                    monthly_merchant_target: parseInt(e.target.value, 10) || 0,
-                                  },
-                                }))
-                              }
-                              className="w-11 rounded border border-slate-300 px-1 py-1 text-center"
+                              className="w-14 rounded border border-slate-300 px-1 py-1 text-center"
                             />
                           </div>
                         </td>
@@ -603,13 +575,12 @@ export default function TeamControlPage() {
         </>
       )}
 
-      {/* Full Performance & Attendance Monitoring Matrix */}
       <TeamMonitorPanel
-        title={isBdManager ? 'All EthSwitch Zones & PASAs' : 'My Supervised Team'}
+        title={isBdManager ? 'All EthSwitch Zones & Sales Reps' : 'My Supervised Team'}
         latestStatuses={latestStatuses}
+        statusLogs={statusLogs}
         targetPerformance={targetPerformance}
         recentVisits={visits}
-        performance={performance}
         locations={locations}
         canAssignZone={isBdManager}
         onUpdated={loadData}
