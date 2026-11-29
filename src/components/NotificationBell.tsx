@@ -68,7 +68,7 @@ export default function NotificationBell() {
           if (next) void fetchNotifications();
         }}
         aria-label="Notifications"
-        className="relative inline-flex items-center justify-center rounded-lg border border-white/30 p-2 text-white hover:bg-major-dark"
+        className="relative inline-flex items-center justify-center rounded-lg border border-slate-200 bg-major-soft/70 p-2 text-major hover:bg-major-soft"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
@@ -80,9 +80,9 @@ export default function NotificationBell() {
 
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl sm:w-96">
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-slate-100 bg-major-soft/60 px-4 py-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
+              <h3 className="text-sm font-bold text-major">Notifications</h3>
               <p className="text-[11px] text-slate-500">
                 {unreadCount > 0 ? `${unreadCount} unread alert(s)` : 'All caught up'}
               </p>
@@ -92,7 +92,7 @@ export default function NotificationBell() {
                 type="button"
                 disabled={loading}
                 onClick={() => void markAllRead()}
-                className="inline-flex items-center gap-1 rounded-md bg-major-soft px-2.5 py-1 text-xs font-semibold text-major-dark hover:bg-major hover:text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md bg-major px-2.5 py-1 text-xs font-semibold text-white hover:bg-major-dark disabled:opacity-50"
               >
                 <CheckCheck className="h-3.5 w-3.5" /> Mark all read
               </button>
@@ -115,8 +115,8 @@ export default function NotificationBell() {
                   className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-slate-50 ${
                     !n.is_read
                       ? n.priority === 'urgent'
-                        ? 'bg-minor-soft/50'
-                        : 'bg-major-soft/40'
+                        ? 'bg-minor-soft/60'
+                        : 'bg-major-soft/50'
                       : 'bg-white'
                   }`}
                 >
@@ -127,7 +127,7 @@ export default function NotificationBell() {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-xs font-bold text-slate-900">{n.title}</p>
+                      <p className="truncate text-xs font-bold text-major">{n.title}</p>
                       {!n.is_read && (
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${

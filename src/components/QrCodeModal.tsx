@@ -22,7 +22,7 @@ export default function QrCodeModal({
     QRCode.toDataURL(url, {
       width: 280,
       margin: 2,
-      color: { dark: '#007A3D', light: '#FFFFFF' },
+      color: { dark: '#131826', light: '#FFFFFF' },
     }).then((generated) => {
       setResolveUrl(url);
       setDataUrl(generated);
@@ -30,14 +30,14 @@ export default function QrCodeModal({
   }, [merchant.qr_token]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-major/60 p-4">
+      <div className="w-full max-w-sm rounded-xl border-t-4 border-minor bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">{merchant.business_name}</h3>
+            <h3 className="text-lg font-bold text-major">{merchant.business_name}</h3>
             <p className="text-xs text-slate-500">Token: {merchant.qr_token}</p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button onClick={onClose} className="text-slate-400 hover:text-major">
             <X className="h-5 w-5" />
           </button>
         </div>

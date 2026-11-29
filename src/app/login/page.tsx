@@ -1,4 +1,5 @@
-﻿'use client';
+﻿/* eslint-disable @next/next/no-img-element */
+'use client';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -33,39 +34,41 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-md rounded-xl border-t-4 border-major bg-white p-8 shadow-md">
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-full bg-major" />
-          <span className="inline-block h-3 w-3 rounded-full bg-minor" />
-          <span className="text-xs font-bold uppercase tracking-wider text-major">EthSwitch</span>
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 border-t-4 border-t-minor bg-white p-8 shadow-md">
+        <div className="flex flex-col items-center text-center">
+          <img
+            src="/ethswitch-logo.png"
+            alt="EthSwitch Logo"
+            className="h-16 w-auto object-contain"
+          />
+          <h1 className="mt-4 text-xl font-bold text-major">FieldForce Portal</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Sign in to manage field check-ins, merchant pitches, and ETHQR onboarding.
+          </p>
         </div>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">FieldForce Portal</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Sign in to manage field check-ins and QR merchant registrations.
-        </p>
 
         <form onSubmit={handleLogin} className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700">Email</label>
+            <label className="block text-sm font-medium text-major">Email</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-major focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
               placeholder="semagnybeltal@gmail.com"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700">Password</label>
+            <label className="block text-sm font-medium text-major">Password</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-major focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-minor focus:outline-none"
               placeholder="••••••••"
             />
           </div>

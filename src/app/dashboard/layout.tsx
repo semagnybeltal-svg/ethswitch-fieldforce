@@ -1,4 +1,5 @@
-﻿import { redirect } from 'next/navigation';
+﻿/* eslint-disable @next/next/no-img-element */
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import NotificationBell from '@/components/NotificationBell';
@@ -31,11 +32,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b-2 border-minor bg-major text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link href="/dashboard" className="text-lg font-bold tracking-tight">
-              EthSwitch <span className="text-minor-soft">FieldForce</span>
+      <header className="border-b-2 border-minor bg-white shadow-sm">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/dashboard" className="flex items-center gap-2.5">
+              <img
+                src="/ethswitch-logo.png"
+                alt="EthSwitch Logo"
+                className="h-10 w-auto object-contain"
+              />
+              <span className="hidden border-l border-slate-200 pl-2.5 text-sm font-bold tracking-tight text-major sm:inline">
+                FieldForce
+              </span>
             </Link>
             {profile && (
               <span className="rounded-full bg-minor px-2.5 py-0.5 text-xs font-semibold text-white">
@@ -46,13 +54,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
           <div className="flex items-center gap-3">
             <NotificationBell />
-            <span className="hidden text-sm text-major-soft sm:inline">
+            <span className="hidden text-sm font-medium text-major sm:inline">
               {profile?.full_name ?? user.email}
             </span>
             <form action={signOut}>
               <button
                 type="submit"
-                className="rounded-lg border border-white/40 px-3 py-1.5 text-xs font-semibold text-white hover:bg-major-dark"
+                className="rounded-lg border border-major/30 px-3 py-1.5 text-xs font-semibold text-major hover:bg-major hover:text-white"
               >
                 Sign Out
               </button>
