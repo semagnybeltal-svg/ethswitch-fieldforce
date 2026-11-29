@@ -21,7 +21,7 @@ export default function IncomingCallBanner({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const isManager = role === 'sales_supervisor' || role === 'bd_manager';
-  const insideCallRoom = pathname.startsWith('/dashboard/call/');
+  const insideCallRoom = pathname.startsWith('/dashboard/calls/');
 
   const fetchLiveCalls = useCallback(async () => {
     const supabase = createClient();
@@ -52,7 +52,6 @@ export default function IncomingCallBanner({
       )
       .subscribe();
 
-    // Fallback polling every 10s so incoming calls are never missed on flaky mobile data
     const interval = setInterval(() => {
       void fetchLiveCalls();
     }, 10000);
@@ -76,7 +75,7 @@ export default function IncomingCallBanner({
       p_note: null,
     });
     setBusyId(null);
-    router.push(`/dashboard/call/${call.id}`);
+    router.push(`/dashboard/calls/${call.id}`);
   }
 
   async function handleDecline(callId: string) {
@@ -93,7 +92,6 @@ export default function IncomingCallBanner({
     void fetchLiveCalls();
   }
 
-  // Sales Rep view: quick return bar if they have a live or ringing call
   if (!isManager) {
     const myCall = liveCalls.find((c) => c.rep_id === userId);
     if (!myCall) return null;
@@ -115,7 +113,7 @@ export default function IncomingCallBanner({
         </div>
         <button
           type="button"
-          onClick={() => router.push(`/dashboard/call/${myCall.id}`)}
+          onClick={() => router.push(`/dashboard/calls/${myCall.id}`)}
           className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-minor px-4 py-2 text-xs font-bold text-white hover:bg-minor-dark"
         >
           Return to Call <ArrowRight className="h-3.5 w-3.5" />
@@ -124,7 +122,6 @@ export default function IncomingCallBanner({
     );
   }
 
-  // Supervisor & BD Manager view: live incoming ringing & active calls
   return (
     <div className="mb-4 space-y-2.5">
       {liveCalls.map((call) => {
@@ -187,9 +184,7 @@ export default function IncomingCallBanner({
                   <button
                     type="button"
                     disabled={busyId === call.id}
-                    onClick={() =>
-                      setDeclineTargetId(showDeclineBox ? null : call.id)
-                    }
+                    onClick={() => setDeclineTargetId(showDeclineBox ? null : call.id)}
                     className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50 sm:flex-none"
                   >
                     <PhoneOff className="h-4 w-4" /> Decline

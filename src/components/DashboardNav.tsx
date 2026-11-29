@@ -55,14 +55,13 @@ export default function DashboardNav({ role }: { role: UserRole }) {
 
   return (
     <>
-      {/* Desktop Top Navigation Bar */}
       <nav className="hidden border-b border-slate-200 bg-major text-white md:block">
         <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-2">
           {links.map((item) => {
             const Icon = item.icon;
             const active =
               pathname === item.href ||
-              (item.href === '/dashboard/calls' && pathname.startsWith('/dashboard/call/'));
+              (item.href === '/dashboard/calls' && pathname.startsWith('/dashboard/calls/'));
             return (
               <Link
                 key={item.href}
@@ -81,7 +80,6 @@ export default function DashboardNav({ role }: { role: UserRole }) {
         </div>
       </nav>
 
-      {/* Mobile Thumb-First Fixed Bottom Tab Bar */}
       <nav
         aria-label="Mobile Navigation"
         className="safe-pb fixed inset-x-0 bottom-0 z-40 border-t-2 border-minor bg-major text-white shadow-[0_-4px_16px_rgba(19,24,38,0.2)] md:hidden"
@@ -91,7 +89,7 @@ export default function DashboardNav({ role }: { role: UserRole }) {
             const Icon = item.icon;
             const active =
               pathname === item.href ||
-              (item.href === '/dashboard/calls' && pathname.startsWith('/dashboard/call/'));
+              (item.href === '/dashboard/calls' && pathname.startsWith('/dashboard/calls/'));
             return (
               <Link
                 key={item.href}

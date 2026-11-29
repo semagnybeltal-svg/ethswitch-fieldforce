@@ -20,13 +20,11 @@ export default function VideoCallsPage() {
   const [calls, setCalls] = useState<VideoCallRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Sales Rep Request Call form
   const [topic, setTopic] = useState('');
   const [priority, setPriority] = useState<IssuePriority>('normal');
   const [requesting, setRequesting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Manager Decline note
   const [declineNotes, setDeclineNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -93,7 +91,7 @@ export default function VideoCallsPage() {
     const callId = String(data);
     setTopic('');
     setRequesting(false);
-    router.push(`/dashboard/call/${callId}`);
+    router.push(`/dashboard/calls/${callId}`);
   }
 
   async function handleJoinCall(callId: string) {
@@ -105,7 +103,7 @@ export default function VideoCallsPage() {
       p_note: null,
     });
     setBusyId(null);
-    router.push(`/dashboard/call/${callId}`);
+    router.push(`/dashboard/calls/${callId}`);
   }
 
   async function handleDeclineCall(callId: string) {
@@ -129,7 +127,6 @@ export default function VideoCallsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Sales Rep: Request Live Video Support */}
       {!isManager && (
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-start gap-3">
@@ -205,7 +202,6 @@ export default function VideoCallsPage() {
         </section>
       )}
 
-      {/* Live Queue (Ringing / Active Calls) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -271,7 +267,7 @@ export default function VideoCallsPage() {
                         onClick={() =>
                           isManager
                             ? void handleJoinCall(call.id)
-                            : router.push(`/dashboard/call/${call.id}`)
+                            : router.push(`/dashboard/calls/${call.id}`)
                         }
                         className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-major px-4 py-2 text-xs font-bold text-white hover:bg-major-dark disabled:opacity-50"
                       >
@@ -313,7 +309,6 @@ export default function VideoCallsPage() {
         )}
       </section>
 
-      {/* Call History Log */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
           <Clock className="h-5 w-5 text-minor" /> Video Call History

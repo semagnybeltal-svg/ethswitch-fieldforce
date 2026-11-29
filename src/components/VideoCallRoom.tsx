@@ -24,6 +24,21 @@ interface PeerMedia {
   stream: MediaStream;
 }
 
+interface PeerConnectionMap {
+  [peerId: string]: RTCPeerConnection;
+}
+
+interface PendingIceMap {
+  [peerId: string]: RTCIceCandidateInit[];
+}
+
+interface PeerMetaMap {
+  [peerId: string]: { name: string; role: string };
+}
+
+type SupabaseBrowserClient = ReturnType<typeof createClient>;
+type RealtimeChannelType = ReturnType<SupabaseBrowserClient['channel']>;
+
 interface SignalPayload {
   type: 'peer-join' | 'peer-hello' | 'offer' | 'answer' | 'ice' | 'peer-leave';
   from: string;
@@ -112,10 +127,10 @@ export default function VideoCallRoom({
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
-  const pcsRef = useRef>(new Map());
-  const pendingIceRef = useRef>(new Map());
-  const peerMetaRef = useRef>(new Map());
-  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
+  const pcsRef = useRef<PeerConnectionMap>({});
+  const pendingIceRef = useRef<PendingIceMap>({});
+  const peerMetaRef = useRef<PeerMetaMap>({});
+  const channelRef = useRef<RealtimeChannelType | null>(null);
 
   const myId = profile.id;
   const myName = profile.full_name;
@@ -141,32 +156,31 @@ export default function VideoCallRoom({
   }, []);
 
   const removePeer = useCallback((peerId: string) => {
-    const pc = pcsRef.current.get(peerId);
+    const pc = pcsRef.current[peerId];
     if (pc) {
       pc.close();
-      pcsRef.current.delete(peerId);
+      delete pcsRef.current[peerId];
     }
-    pendingIceRef.current.delete(peerId);
+    delete pendingIceRef.current[peerId];
     setRemotePeers((prev) => prev.filter((p) => p.peerId !== peerId));
   }, []);
 
   const getOrCreatePeerConnection = useCallback(
-    (peerId: string) => {
-      const existing = pcsRef.current.get(peerId);
+    (peerId: string): RTCPeerConnection => {
+      const existing = pcsRef.current[peerId];
       if (existing) return existing;
 
       const pc = new RTCPeerConnection({ iceServers: getIceServers() });
-      pcsRef.current.set(peerId, pc);
+      pcsRef.current[peerId] = pc;
 
-      // Attach local camera & microphone tracks
       const localStream = localStreamRef.current;
       if (localStream) {
-        localStream.getTracks().forEach((track) => {
+        localStream.getTracks().forEach((track: MediaStreamTrack) => {
           pc.addTrack(track, localStream);
         });
       }
 
-      pc.onicecandidate = (event) => {
+      pc.onicecandidate = (event: RTCPeerConnectionIceEvent) => {
         if (event.candidate) {
           sendSignal({
             type: 'ice',
@@ -177,10 +191,10 @@ export default function VideoCallRoom({
         }
       };
 
-      pc.ontrack = (event) => {
+      pc.ontrack = (event: RTCTrackEvent) => {
         const stream = event.streams[0];
         if (!stream) return;
-        const meta = peerMetaRef.current.get(peerId) ?? {
+        const meta = peerMetaRef.current[peerId] ?? {
           name: 'Participant',
           role: 'staff',
         };
@@ -219,8 +233,8 @@ export default function VideoCallRoom({
   );
 
   const flushPendingIce = useCallback(async (peerId: string, pc: RTCPeerConnection) => {
-    const queued = pendingIceRef.current.get(peerId) ?? [];
-    pendingIceRef.current.delete(peerId);
+    const queued = pendingIceRef.current[peerId] ?? [];
+    delete pendingIceRef.current[peerId];
     for (const candidate of queued) {
       try {
         await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -236,7 +250,6 @@ export default function VideoCallRoom({
     const supabase = createClient();
 
     async function setupCall() {
-      // 1. Capture camera + microphone (fallback to audio-only if camera unavailable)
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
@@ -251,7 +264,7 @@ export default function VideoCallRoom({
         });
 
         if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
           return;
         }
 
@@ -267,7 +280,7 @@ export default function VideoCallRoom({
             audio: true,
           });
           if (!active) {
-            audioOnly.getTracks().forEach((t) => t.stop());
+            audioOnly.getTracks().forEach((t: MediaStreamTrack) => t.stop());
             return;
           }
           localStreamRef.current = audioOnly;
@@ -282,7 +295,6 @@ export default function VideoCallRoom({
 
       if (!active) return;
 
-      // 2. Join WebRTC signaling broadcast room
       const signalChannel = supabase.channel(`ethswitch-video-room-${initialCall.id}`, {
         config: { broadcast: { self: false } },
       });
@@ -294,10 +306,10 @@ export default function VideoCallRoom({
         if (msg.to && msg.to !== myId) return;
 
         if (msg.name) {
-          peerMetaRef.current.set(msg.from, {
+          peerMetaRef.current[msg.from] = {
             name: msg.name,
             role: msg.role ?? 'staff',
-          });
+          };
         }
 
         if (msg.type === 'peer-join') {
@@ -308,7 +320,6 @@ export default function VideoCallRoom({
             name: myName,
             role: myRole,
           });
-          // Deterministic initiator avoids simultaneous offer collision
           if (myId < msg.from) {
             await initiateOffer(msg.from);
           }
@@ -340,7 +351,7 @@ export default function VideoCallRoom({
         }
 
         if (msg.type === 'answer' && msg.sdp) {
-          const pc = pcsRef.current.get(msg.from);
+          const pc = pcsRef.current[msg.from];
           if (pc) {
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
             await flushPendingIce(msg.from, pc);
@@ -357,9 +368,9 @@ export default function VideoCallRoom({
               // ignore
             }
           } else {
-            const list = pendingIceRef.current.get(msg.from) ?? [];
+            const list = pendingIceRef.current[msg.from] ?? [];
             list.push(msg.candidate);
-            pendingIceRef.current.set(msg.from, list);
+            pendingIceRef.current[msg.from] = list;
           }
           return;
         }
@@ -369,7 +380,7 @@ export default function VideoCallRoom({
         }
       });
 
-      signalChannel.subscribe((status) => {
+      signalChannel.subscribe((status: string) => {
         if (status === 'SUBSCRIBED') {
           sendSignal({
             type: 'peer-join',
@@ -381,7 +392,6 @@ export default function VideoCallRoom({
       });
     }
 
-    // 3. Watch call status row changes (decline / end by other party)
     const statusChannel = supabase
       .channel(`ethswitch-call-row-${initialCall.id}`)
       .on(
@@ -406,10 +416,12 @@ export default function VideoCallRoom({
     return () => {
       active = false;
       sendSignal({ type: 'peer-leave', from: myId });
-      peersMap.forEach((pc) => pc.close());
-      peersMap.clear();
+      Object.values(peersMap).forEach((pc: RTCPeerConnection) => pc.close());
+      Object.keys(peersMap).forEach((key: string) => {
+        delete peersMap[key];
+      });
       if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current.getTracks().forEach((t: MediaStreamTrack) => t.stop());
         localStreamRef.current = null;
       }
       if (channelRef.current) {
@@ -434,7 +446,7 @@ export default function VideoCallRoom({
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !micEnabled;
-    stream.getAudioTracks().forEach((t) => {
+    stream.getAudioTracks().forEach((t: MediaStreamTrack) => {
       t.enabled = next;
     });
     setMicEnabled(next);
@@ -444,7 +456,7 @@ export default function VideoCallRoom({
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !camEnabled;
-    stream.getVideoTracks().forEach((t) => {
+    stream.getVideoTracks().forEach((t: MediaStreamTrack) => {
       t.enabled = next;
     });
     setCamEnabled(next);
@@ -469,14 +481,14 @@ export default function VideoCallRoom({
       newVideoTrack.enabled = camEnabled;
 
       const oldTracks = stream.getVideoTracks();
-      oldTracks.forEach((oldTrack) => {
+      oldTracks.forEach((oldTrack: MediaStreamTrack) => {
         stream.removeTrack(oldTrack);
         oldTrack.stop();
       });
       stream.addTrack(newVideoTrack);
 
-      pcsRef.current.forEach((pc) => {
-        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      Object.values(pcsRef.current).forEach((pc: RTCPeerConnection) => {
+        const sender = pc.getSenders().find((s: RTCRtpSender) => s.track?.kind === 'video');
         if (sender) {
           void sender.replaceTrack(newVideoTrack);
         }
@@ -511,7 +523,7 @@ export default function VideoCallRoom({
     }
 
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current.getTracks().forEach((t: MediaStreamTrack) => t.stop());
     }
     router.push('/dashboard/calls');
   }
@@ -521,7 +533,6 @@ export default function VideoCallRoom({
 
   return (
     <div className="space-y-4">
-      {/* Top Call Status Header */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-major p-4 text-white shadow-md">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -533,7 +544,7 @@ export default function VideoCallRoom({
                 ? 'Ringing Manager...'
                 : call.status}
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-mono text-slate-300">
+            <span className="inline-flex items-center gap-1 font-mono text-xs text-slate-300">
               <Clock className="h-3.5 w-3.5 text-minor" /> {formatDuration(elapsedSeconds)}
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-slate-300">
@@ -586,18 +597,17 @@ export default function VideoCallRoom({
         </div>
       )}
 
-      {/* Video Grid (Supports 1-on-1 and 3-Way Calls) */}
       <div
         className={`grid gap-4 ${
-          remotePeers.length >= 2 ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 md:grid-cols-2'
+          remotePeers.length >= 2
+            ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+            : 'grid-cols-1 md:grid-cols-2'
         }`}
       >
-        {/* Remote Participants */}
         {remotePeers.map((peer) => (
           <RemoteVideoTile key={peer.peerId} peer={peer} />
         ))}
 
-        {/* Waiting placeholder if no remote participant has joined yet */}
         {remotePeers.length === 0 && !callClosed && (
           <div className="flex aspect-video w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-major/25 bg-white p-6 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-minor-soft text-minor">
@@ -616,7 +626,6 @@ export default function VideoCallRoom({
           </div>
         )}
 
-        {/* Local Self-View Video */}
         <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-300 bg-major shadow-sm">
           <video
             ref={localVideoRef}
@@ -637,7 +646,6 @@ export default function VideoCallRoom({
         </div>
       </div>
 
-      {/* Thumb-Friendly Controls Bar */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <button
@@ -646,7 +654,7 @@ export default function VideoCallRoom({
             className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
               micEnabled
                 ? 'bg-major text-white hover:bg-major-dark'
-                : 'bg-minor-soft text-minor-dark border-2 border-minor'
+                : 'border-2 border-minor bg-minor-soft text-minor-dark'
             }`}
           >
             {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
@@ -659,7 +667,7 @@ export default function VideoCallRoom({
             className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
               camEnabled
                 ? 'bg-major text-white hover:bg-major-dark'
-                : 'bg-minor-soft text-minor-dark border-2 border-minor'
+                : 'border-2 border-minor bg-minor-soft text-minor-dark'
             }`}
           >
             {camEnabled ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
@@ -686,7 +694,6 @@ export default function VideoCallRoom({
           </button>
         </div>
 
-        {/* Supervisor / BD Manager Resolution Note (saved when ending call) */}
         {isManager && (
           <div className="mt-4 border-t border-slate-100 pt-3">
             <label className="mb-1 block text-xs font-bold text-major">
