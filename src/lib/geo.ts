@@ -69,16 +69,10 @@ export function formatRadius(meters: number): string {
   return Number.isInteger(km) ? `${km.toLocaleString()} km` : `${km.toFixed(1)} km`;
 }
 
-/**
- * Returns today's date in Ethiopia time (Africa/Addis_Ababa) as YYYY-MM-DD.
- */
 export function getEthiopiaDateISO(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(date);
 }
 
-/**
- * Extracts 24-hour clock hour & minute in Ethiopia time (Africa/Addis_Ababa).
- */
 export function getEthiopiaClockParts(date: Date = new Date()): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Africa/Addis_Ababa',
@@ -93,12 +87,12 @@ export function getEthiopiaClockParts(date: Date = new Date()): { hour: number; 
 }
 
 /**
- * Formats any timestamp in both standard 12-hour Gregorian time and Ethiopian time
- * (e.g., "09:00 AM · 3:00 Ethiopian").
+ * Formats timestamp in Ethiopian Local Time (LT) and Gregorian time.
+ * Examples: 9:00 AM = 3:00 LT (Morning), 5:30 PM = 11:30 LT (Afternoon).
  */
 export function formatDualEthiopianClock(input: string | Date): {
-  gregorian: string;
   ethiopian: string;
+  gregorian: string;
 } {
   const d = typeof input === 'string' ? new Date(input) : input;
   const { hour, minute } = getEthiopiaClockParts(d);
@@ -110,8 +104,13 @@ export function formatDualEthiopianClock(input: string | Date): {
 
   let ethHour = (hour + 6) % 12;
   if (ethHour === 0) ethHour = 12;
-  const ethPeriod = hour >= 6 && hour < 18 ? 'Day' : 'Night';
-  const ethiopian = `${ethHour}:${pad(minute)} Ethiopian (${ethPeriod})`;
+  const ethLabel =
+    hour >= 6 && hour < 12
+      ? 'Morning'
+      : hour >= 12 && hour < 18
+      ? 'Afternoon'
+      : 'Evening/Night';
+  const ethiopian = `${ethHour}:${pad(minute)} LT (${ethLabel})`;
 
-  return { gregorian, ethiopian };
+  return { ethiopian, gregorian };
 }

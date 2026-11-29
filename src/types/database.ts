@@ -1,12 +1,17 @@
 ﻿export type UserRole = 'sales_rep' | 'sales_supervisor' | 'bd_manager';
 export type RepStatus = 'checked_in' | 'in_field' | 'on_break' | 'checked_out';
-export type MerchantStage = 'lead' | 'in_progress' | 'pending_review' | 'approved' | 'rejected' | 'pending';
-export type DecisionOutcome = 'approved' | 'rejected' | 'pending';
+export type AttendanceReviewStatus = 'pending' | 'approved' | 'flagged';
 export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
-export type EngagementStage = 'visited' | 'referred' | 'qr_issued' | 'first_payment' | 'active';
+export type EngagementStage = 'visited' | 'interested' | 'referred' | 'onboarded' | 'active';
 export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
-export type NotificationType = 'visit_report' | 'field_issue' | 'issue_update' | 'merchant_decision';
+export type NotificationType =
+  | 'attendance_alert'
+  | 'attendance_review'
+  | 'visit_report'
+  | 'field_issue'
+  | 'issue_update'
+  | 'merchant_decision';
 
 export interface LocationRecord {
   id: string;
@@ -25,10 +30,10 @@ export interface Profile {
   role: UserRole;
   supervisor_id: string | null;
   assigned_location_id: string | null;
+  early_checkout_allowed_date: string | null;
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
-  monthly_merchant_target: number;
   locations?: LocationRecord | null;
 }
 
@@ -42,7 +47,6 @@ export interface StaffInvitationRecord {
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
-  monthly_merchant_target: number;
   status: 'pending' | 'activated';
   created_at: string;
 }
@@ -67,7 +71,10 @@ export interface StatusHistoryRecord {
   distance_meters: number | null;
   within_geofence: boolean | null;
   location_verified: boolean;
-  is_late?: boolean;
+  is_late: boolean;
+  is_early_checkout: boolean;
+  review_status: AttendanceReviewStatus;
+  supervisor_note: string | null;
   notes: string | null;
 }
 
@@ -154,7 +161,6 @@ export interface RepTargetPerformance {
   daily_visit_target: number;
   weekly_visit_target: number;
   monthly_visit_target: number;
-  monthly_merchant_target: number;
   visits_today: number;
   convinced_today: number;
   follow_ups_today: number;
@@ -177,11 +183,9 @@ export interface RepTargetPerformance {
   same_spot_month: number;
   out_of_zone_month: number;
   referred_month: number;
-  qr_issued_month: number;
-  first_payment_month: number;
+  onboarded_month: number;
   active_month: number;
   pending_over_5d_count: number;
-  approved_month: number;
   open_issues_count: number;
   last_visit_at: string | null;
 }
@@ -191,9 +195,11 @@ export interface RepLatestStatus {
   full_name: string;
   email: string;
   assigned_location_id: string | null;
+  early_checkout_allowed_date: string | null;
   assigned_location_name: string | null;
   region_name: string | null;
   assigned_radius_meters: number | null;
+  last_event_id: string | null;
   current_status: RepStatus | null;
   last_event_at: string | null;
   last_latitude: number | null;
@@ -201,38 +207,8 @@ export interface RepLatestStatus {
   last_distance_meters: number | null;
   last_within_geofence: boolean | null;
   last_location_verified: boolean | null;
-  last_is_late?: boolean;
-}
-
-export interface RepPerformance {
-  rep_id: string;
-  full_name: string;
-  location_name: string | null;
-  region_name: string | null;
-  monthly_merchant_target: number;
-  checkins_30d: number;
-  in_geofence_30d: number;
-  total_merchants: number;
-  pending_review_count: number;
-  approved_count: number;
-  rejected_count: number;
-  approval_rate_pct: number;
-}
-
-export interface MerchantRecord {
-  id: string;
-  qr_token: string;
-  business_name: string;
-  owner_name: string;
-  phone: string;
-  category: string;
-  address: string | null;
-  location_id: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  current_stage: MerchantStage;
-  initiated_by: string;
-  created_at: string;
-  updated_at: string;
-  initiator?: { full_name: string; email: string } | null;
+  last_is_late: boolean;
+  last_is_early_checkout: boolean;
+  last_review_status: AttendanceReviewStatus;
+  last_supervisor_note: string | null;
 }

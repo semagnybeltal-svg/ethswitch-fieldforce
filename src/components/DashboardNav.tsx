@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Activity, QrCode, Users } from 'lucide-react';
+import { LayoutDashboard, Activity, Wrench, Users } from 'lucide-react';
 import type { UserRole } from '@/types/database';
 
 export default function DashboardNav({ role }: { role: UserRole }) {
@@ -17,13 +17,13 @@ export default function DashboardNav({ role }: { role: UserRole }) {
     },
     {
       href: '/dashboard/activity',
-      label: isManager ? 'Rep Activity Monitor' : 'My Field Reports',
+      label: isManager ? 'Attendance & Rep Activity' : 'Field Reports & Plan',
       icon: Activity,
     },
     {
-      href: '/dashboard/merchants',
-      label: 'EthQR & Issues',
-      icon: QrCode,
+      href: '/dashboard/issues',
+      label: 'Field Issues',
+      icon: Wrench,
     },
     ...(isManager
       ? [
