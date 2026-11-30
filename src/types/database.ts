@@ -6,6 +6,13 @@ export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
 export type VideoCallStatus = 'ringing' | 'active' | 'ended' | 'declined' | 'cancelled';
 export type AnnouncementAudience = 'all' | 'addis' | 'regional' | 'my_team';
+export type CoachingCategory =
+  | 'weekly_review'
+  | 'strength'
+  | 'improvement'
+  | 'action_plan'
+  | 'attendance_coaching';
+export type CoachingRating = 'exceeding' | 'on_track' | 'needs_support';
 export type NotificationType =
   | 'attendance_alert'
   | 'visit_report'
@@ -187,6 +194,39 @@ export interface BroadcastAnnouncementRecord {
   created_at: string;
   author?: { full_name: string; role: UserRole } | null;
   reads?: AnnouncementReadRecord[];
+}
+
+export interface LeaderboardEntry {
+  rep_id: string;
+  full_name: string;
+  supervisor_id: string | null;
+  region_name: string;
+  location_name: string;
+  visits_week: number;
+  weekly_visit_target: number;
+  convinced_week: number;
+  conversion_rate: number;
+  target_pct: number;
+  on_time_streak: number;
+  on_time_week_days: number;
+  total_checkins_week: number;
+  leaderboard_score: number;
+}
+
+export interface CoachingNoteRecord {
+  id: string;
+  rep_id: string;
+  author_id: string;
+  category: CoachingCategory;
+  rating: CoachingRating;
+  strengths: string | null;
+  improvement_areas: string | null;
+  action_items: string;
+  next_review_date: string | null;
+  created_at: string;
+  updated_at: string;
+  author?: { full_name: string; role: UserRole } | null;
+  rep?: { full_name: string; email: string } | null;
 }
 
 export interface NotificationRecord {

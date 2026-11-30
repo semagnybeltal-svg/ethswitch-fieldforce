@@ -23,6 +23,7 @@ import PerformanceCharts from '@/components/PerformanceCharts';
 import MissingCheckInRollCall from '@/components/MissingCheckInRollCall';
 import FollowUpAlertPanel from '@/components/FollowUpAlertPanel';
 import BroadcastAnnouncementsPanel from '@/components/BroadcastAnnouncementsPanel';
+import WeeklyLeaderboardPanel from '@/components/WeeklyLeaderboardPanel';
 import type {
   DailyTrendPoint,
   FieldIssueRecord,
@@ -324,6 +325,9 @@ export default function DashboardOverviewPage() {
       {profile.role === 'sales_rep' && (
         <AttendancePanel profile={profile} recentHistory={history} onEventRecorded={loadData} />
       )}
+
+      {/* Weekly Leaderboard & 3:00 LT On-Time Attendance Streaks */}
+      <WeeklyLeaderboardPanel profile={profile} />
 
       {/* Interactive Sales Performance Progress Graphs */}
       <PerformanceCharts

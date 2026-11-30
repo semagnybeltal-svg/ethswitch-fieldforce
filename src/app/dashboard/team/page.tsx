@@ -8,6 +8,7 @@ import { formatRadius } from '@/lib/geo';
 import TeamMonitorPanel from '@/components/TeamMonitorPanel';
 import MissingCheckInRollCall from '@/components/MissingCheckInRollCall';
 import ExecutiveExportPanel from '@/components/ExecutiveExportPanel';
+import CoachingNotesPanel from '@/components/CoachingNotesPanel';
 import type {
   LocationRecord,
   MerchantVisitRecord,
@@ -228,6 +229,9 @@ export default function TeamControlPage() {
 
       {/* 1-Click CSV / Excel Exports & Printable Executive PDF Brief */}
       <ExecutiveExportPanel profile={profile} latestStatuses={latestStatuses} />
+
+      {/* Private Supervisor & BD Manager Coaching Notes Log */}
+      <CoachingNotesPanel profile={profile} reps={latestStatuses} />
 
       {isBdManager && (
         <>
