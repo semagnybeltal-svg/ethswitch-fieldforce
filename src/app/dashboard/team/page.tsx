@@ -6,6 +6,8 @@ import { UserPlus, Shield, Copy, CheckCircle2, Save } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatRadius } from '@/lib/geo';
 import TeamMonitorPanel from '@/components/TeamMonitorPanel';
+import MissingCheckInRollCall from '@/components/MissingCheckInRollCall';
+import ExecutiveExportPanel from '@/components/ExecutiveExportPanel';
 import type {
   LocationRecord,
   MerchantVisitRecord,
@@ -221,9 +223,15 @@ export default function TeamControlPage() {
 
   return (
     <div className="min-w-0 space-y-6">
+      {/* 3:15 LT Missing Check-In Roll Call */}
+      <MissingCheckInRollCall latestStatuses={latestStatuses} todayCheckInLogs={statusLogs} />
+
+      {/* 1-Click CSV / Excel Exports & Printable Executive PDF Brief */}
+      <ExecutiveExportPanel profile={profile} latestStatuses={latestStatuses} />
+
       {isBdManager && (
         <>
-          {/* 1. Onboard New Staff Email Form (Mobile-Safe Width) */}
+          {/* 1. Onboard New Staff Email Form */}
           <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
             <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
               <UserPlus className="h-5 w-5 shrink-0 text-minor" />
@@ -356,7 +364,6 @@ export default function TeamControlPage() {
 
             {invitations.length > 0 && (
               <div className="mt-4">
-                {/* Mobile Cards for Invitations */}
                 <div className="space-y-2.5 md:hidden">
                   {invitations.map((inv) => (
                     <div
@@ -402,7 +409,6 @@ export default function TeamControlPage() {
                   ))}
                 </div>
 
-                {/* Desktop Table for Invitations */}
                 <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 uppercase text-slate-500">
@@ -458,7 +464,7 @@ export default function TeamControlPage() {
             )}
           </section>
 
-          {/* 2. BD Manager Master Control (Mobile Cards + Desktop Table) */}
+          {/* 2. BD Manager Master Control */}
           <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
             <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
               <Shield className="h-5 w-5 shrink-0 text-minor" />
@@ -468,7 +474,6 @@ export default function TeamControlPage() {
               Assign every individual sales rep to their Sales Supervisor, update territories, and fine-tune targets.
             </p>
 
-            {/* Mobile Stacked Control Cards (Zero Sideways Scrolling) */}
             <div className="mt-4 space-y-3 md:hidden">
               {allProfiles.map((p) => {
                 const draft = edits[p.id] ?? {};
@@ -650,7 +655,6 @@ export default function TeamControlPage() {
               })}
             </div>
 
-            {/* Desktop Table */}
             <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 uppercase text-slate-500">
