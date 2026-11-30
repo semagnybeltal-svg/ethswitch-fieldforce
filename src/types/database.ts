@@ -20,7 +20,8 @@ export type NotificationType =
   | 'issue_update'
   | 'merchant_decision'
   | 'video_call'
-  | 'announcement';
+  | 'announcement'
+  | 'coaching_note';
 
 export interface LocationRecord {
   id: string;
@@ -223,6 +224,8 @@ export interface CoachingNoteRecord {
   improvement_areas: string | null;
   action_items: string;
   next_review_date: string | null;
+  shared_with_rep?: boolean;
+  rep_acknowledged_at?: string | null;
   created_at: string;
   updated_at: string;
   author?: { full_name: string; role: UserRole } | null;

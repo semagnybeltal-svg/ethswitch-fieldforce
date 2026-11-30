@@ -24,6 +24,7 @@ import MissingCheckInRollCall from '@/components/MissingCheckInRollCall';
 import FollowUpAlertPanel from '@/components/FollowUpAlertPanel';
 import BroadcastAnnouncementsPanel from '@/components/BroadcastAnnouncementsPanel';
 import WeeklyLeaderboardPanel from '@/components/WeeklyLeaderboardPanel';
+import RepCoachingPanel from '@/components/RepCoachingPanel';
 import type {
   DailyTrendPoint,
   FieldIssueRecord,
@@ -307,6 +308,9 @@ export default function DashboardOverviewPage() {
 
       {/* Broadcast Announcements (Manager Composer + Rep Read Receipts) */}
       <BroadcastAnnouncementsPanel profile={profile} monitoredReps={latestStatuses} />
+
+      {/* For Sales Rep: Shared Supervisor Coaching Action Plans */}
+      {profile.role === 'sales_rep' && <RepCoachingPanel profile={profile} />}
 
       {/* For Sales Rep: Today's & Overdue Follow-Up Alerts */}
       {profile.role === 'sales_rep' && (
