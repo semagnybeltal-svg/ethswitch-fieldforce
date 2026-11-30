@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { useMemo, useState } from 'react';
@@ -30,6 +31,7 @@ interface TimelineItem {
   rawEventId?: string;
   reviewStatus?: AttendanceReviewStatus;
   supervisorNote?: string | null;
+  photoUrl?: string | null;
   kind: Exclude<ActivityKind, 'all'>;
   timestamp: string;
   repId: string;
@@ -124,7 +126,7 @@ export default function RepActivityMonitor({
         badges,
         mapUrl:
           s.latitude !== null && s.longitude !== null
-            ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){s.latitude},${s.longitude}`
+            ? `https://www.google.com/maps?q=${s.latitude},${s.longitude}`
             : null,
       });
     });
@@ -141,11 +143,12 @@ export default function RepActivityMonitor({
         v.client_maps_url && /^https?:\/\//i.test(v.client_maps_url.trim())
           ? v.client_maps_url.trim()
           : v.latitude !== null && v.longitude !== null
-          ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){v.latitude},${v.longitude}`
+          ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}`
           : null;
 
       items.push({
         id: `visit-${v.id}`,
+        photoUrl: v.photo_url ?? null,
         kind: 'pitch',
         timestamp: v.created_at,
         repId: v.rep_id,
@@ -172,6 +175,7 @@ export default function RepActivityMonitor({
       ];
       items.push({
         id: `issue-${i.id}`,
+        photoUrl: i.photo_url ?? null,
         kind: 'issue',
         timestamp: i.created_at,
         repId: i.rep_id,
@@ -182,7 +186,7 @@ export default function RepActivityMonitor({
         badges,
         mapUrl:
           i.latitude !== null && i.longitude !== null
-            ? `[https://www.google.com/maps?q=$](https://www.google.com/maps?q=$){i.latitude},${i.longitude}`
+            ? `https://www.google.com/maps?q=${i.latitude},${i.longitude}`
             : null,
       });
     });
@@ -219,17 +223,17 @@ export default function RepActivityMonitor({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-major">
+          <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
             <Activity className="h-5 w-5 text-minor" />
             360° Individual Sales Rep Activity Monitor
           </h2>
           <p className="mt-1 text-xs text-slate-500">
             {isBdManager
-              ? 'BD Manager Control: monitor and control every check-in/out (3:00 LT / 11:30 LT), merchant visit, client location pin, issue, and plan.'
-              : 'Sales Supervisor Monitor: control your assigned team check-in/out (3:00 LT / 11:30 LT) and inspect every field activity.'}
+              ? 'BD Manager Control: inspect every check-in/out (3:00 LT / 11:30 LT), merchant visit, photo proof, issue, and plan.'
+              : 'Sales Supervisor Monitor: control your assigned team check-in/out and inspect every field activity.'}
           </p>
         </div>
 
@@ -247,7 +251,7 @@ export default function RepActivityMonitor({
             ))}
           </select>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -304,6 +308,25 @@ export default function RepActivityMonitor({
                       </div>
                       <p className="mt-1 text-sm font-semibold text-major">{item.title}</p>
                       <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>
+
+                      {item.photoUrl && (
+                        <a
+                          href={item.photoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 hover:border-minor"
+                        >
+                          <img
+                            src={item.photoUrl}
+                            alt="Field photo proof"
+                            className="h-12 w-16 rounded object-cover"
+                          />
+                          <span className="pr-1 text-[11px] font-semibold text-major">
+                            Inspect Photo Proof
+                          </span>
+                        </a>
+                      )}
+
                       {item.supervisorNote && (
                         <p className="mt-1 rounded bg-major-soft/60 px-2 py-1 text-xs text-major">
                           <strong>Supervisor Note:</strong> {item.supervisorNote}
@@ -323,7 +346,6 @@ export default function RepActivityMonitor({
                           </a>
                         )}
 
-                        {/* Supervisor / BDM Attendance Control Buttons */}
                         {item.kind === 'attendance' && item.rawEventId && (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <input

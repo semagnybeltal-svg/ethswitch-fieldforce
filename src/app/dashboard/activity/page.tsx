@@ -4,11 +4,14 @@ import { useEffect, useState, useCallback } from 'react';
 import { CalendarCheck, Send } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getEthiopiaDateISO } from '@/lib/geo';
+import { QUEUE_SYNCED_EVENT } from '@/lib/offline-queue';
 import VisitReportPanel from '@/components/VisitReportPanel';
 import RepActivityMonitor from '@/components/RepActivityMonitor';
+import FieldTerritoryMap from '@/components/FieldTerritoryMap';
 import type {
   DailyPlanRecord,
   FieldIssueRecord,
+  LocationRecord,
   MerchantVisitRecord,
   Profile,
   RepLatestStatus,
@@ -23,10 +26,10 @@ export default function FieldActivityPage() {
   const [issues, setIssues] = useState<FieldIssueRecord[]>([]);
   const [plans, setPlans] = useState<DailyPlanRecord[]>([]);
   const [reps, setReps] = useState<RepLatestStatus[]>([]);
+  const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [targetPerformance, setTargetPerformance] = useState<RepTargetPerformance[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Next Working Day Plan state (Sales Rep — no Telegram)
   const [targetArea, setTargetArea] = useState('');
   const [followUps, setFollowUps] = useState('3');
   const [targetConversions, setTargetConversions] = useState('2');
@@ -61,7 +64,7 @@ export default function FieldActivityPage() {
           .from('merchant_visits')
           .select('*, rep:profiles!merchant_visits_rep_id_fkey(full_name, email)')
           .order('created_at', { ascending: false })
-          .limit(80),
+          .limit(120),
         supabase
           .from('field_issues')
           .select('*, rep:profiles!field_issues_rep_id_fkey(full_name, email)')
@@ -99,12 +102,14 @@ export default function FieldActivityPage() {
         .limit(20);
       setHistory((statusRows ?? []) as StatusHistoryRecord[]);
     } else {
-      const [{ data: statusRows }, { data: repRows }] = await Promise.all([
+      const [{ data: statusRows }, { data: repRows }, { data: locRows }] = await Promise.all([
         supabase.from('status_history').select('*').order('recorded_at', { ascending: false }).limit(80),
         supabase.from('v_rep_latest_status').select('*').order('full_name'),
+        supabase.from('locations').select('*').eq('is_active', true).order('region_name').order('name'),
       ]);
       setHistory((statusRows ?? []) as StatusHistoryRecord[]);
       setReps((repRows ?? []) as RepLatestStatus[]);
+      setLocations((locRows ?? []) as LocationRecord[]);
     }
 
     setLoading(false);
@@ -112,6 +117,11 @@ export default function FieldActivityPage() {
 
   useEffect(() => {
     void loadData();
+    function handleSynced() {
+      void loadData();
+    }
+    window.addEventListener(QUEUE_SYNCED_EVENT, handleSynced);
+    return () => window.removeEventListener(QUEUE_SYNCED_EVENT, handleSynced);
   }, [loadData]);
 
   async function handleSavePlan(e: React.FormEvent) {
@@ -248,6 +258,13 @@ export default function FieldActivityPage() {
 
   return (
     <div className="space-y-6">
+      <FieldTerritoryMap
+        locations={locations}
+        reps={reps}
+        visits={visits}
+        isBdManager={profile.role === 'bd_manager'}
+      />
+
       <RepActivityMonitor
         reps={reps}
         statusLogs={history}

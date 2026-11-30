@@ -1,10 +1,24 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Wrench, ExternalLink, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Wrench,
+  ExternalLink,
+  RotateCcw,
+  Camera,
+  X,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { captureCurrentPosition } from '@/lib/geo';
 import { enqueueFieldIssue } from '@/lib/offline-queue';
+import {
+  compressImageFile,
+  uploadCompressedProofPhoto,
+  type CompressedPhoto,
+} from '@/lib/photo-upload';
 import type { FieldIssueRecord, IssuePriority, IssueStatus, Profile } from '@/types/database';
 
 const ISSUE_DRAFT_KEY = 'ethswitch-issue-draft-v1';
@@ -33,6 +47,10 @@ export default function FieldIssuePanel({
   const [priority, setPriority] = useState<IssuePriority>('normal');
   const [merchantName, setMerchantName] = useState('');
   const [description, setDescription] = useState('');
+  const [proofPhoto, setProofPhoto] = useState<CompressedPhoto | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [restoredDraft, setRestoredDraft] = useState(false);
 
@@ -42,7 +60,6 @@ export default function FieldIssuePanel({
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  // Restore unsent issue draft for reps
   useEffect(() => {
     if (isManager) return;
     try {
@@ -63,7 +80,6 @@ export default function FieldIssuePanel({
     setDraftLoaded(true);
   }, [isManager]);
 
-  // Auto-save issue draft
   useEffect(() => {
     if (isManager || !draftLoaded) return;
     const hasData = Boolean(merchantName.trim() || description.trim());
@@ -85,6 +101,8 @@ export default function FieldIssuePanel({
     setMerchantName('');
     setDescription('');
     setPriority('normal');
+    setProofPhoto(null);
+    setPhotoError(null);
     setRestoredDraft(false);
     try {
       localStorage.removeItem(ISSUE_DRAFT_KEY);
@@ -93,13 +111,29 @@ export default function FieldIssuePanel({
     }
   }
 
+  async function handleSelectPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCompressingPhoto(true);
+    setPhotoError(null);
+    try {
+      const compressed = await compressImageFile(file, 1024, 0.72);
+      setProofPhoto(compressed);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not process photo.');
+    }
+    setCompressingPhoto(false);
+  }
+
   async function handleSubmitIssue(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
 
     const geo = await captureCurrentPosition();
-    const payload = {
+    const basePayload = {
       category,
       priority,
       merchantName: merchantName.trim() || null,
@@ -109,28 +143,63 @@ export default function FieldIssuePanel({
     };
 
     if (!navigator.onLine) {
-      await enqueueFieldIssue(payload);
+      await enqueueFieldIssue({
+        ...basePayload,
+        pendingPhotoDataUrl: proofPhoto?.dataUrl ?? null,
+      });
       clearDraft();
       setFeedback({
         kind: 'minor',
-        text: 'Field issue saved offline on your phone. It will auto-sync and alert your Supervisor when signal returns.',
+        text: 'Field issue (and photo if attached) saved offline on your phone. Auto-syncs when signal returns.',
       });
       setSubmitting(false);
       return;
     }
 
     const supabase = createClient();
+
+    let uploadedPhotoUrl: string | null = null;
+    if (proofPhoto) {
+      try {
+        uploadedPhotoUrl = await uploadCompressedProofPhoto(
+          supabase,
+          profile.id,
+          'issues',
+          proofPhoto.dataUrl
+        );
+      } catch (uploadErr) {
+        await enqueueFieldIssue({
+          ...basePayload,
+          pendingPhotoDataUrl: proofPhoto.dataUrl,
+        });
+        clearDraft();
+        setFeedback({
+          kind: 'minor',
+          text: `Photo upload paused on weak signal (${
+            uploadErr instanceof Error ? uploadErr.message : 'network error'
+          }). Issue + photo queued safely offline and will auto-sync.`,
+        });
+        setSubmitting(false);
+        return;
+      }
+    }
+
     const { error } = await supabase.rpc('submit_field_issue', {
-      p_category: payload.category,
-      p_priority: payload.priority,
-      p_merchant_name: payload.merchantName,
-      p_description: payload.description,
-      p_latitude: payload.latitude,
-      p_longitude: payload.longitude,
+      p_category: basePayload.category,
+      p_priority: basePayload.priority,
+      p_merchant_name: basePayload.merchantName,
+      p_description: basePayload.description,
+      p_latitude: basePayload.latitude,
+      p_longitude: basePayload.longitude,
+      p_photo_url: uploadedPhotoUrl,
     });
 
     if (error) {
-      await enqueueFieldIssue(payload);
+      await enqueueFieldIssue({
+        ...basePayload,
+        photoUrl: uploadedPhotoUrl,
+        pendingPhotoDataUrl: uploadedPhotoUrl ? null : proofPhoto?.dataUrl ?? null,
+      });
       clearDraft();
       setFeedback({
         kind: 'minor',
@@ -178,8 +247,8 @@ export default function FieldIssuePanel({
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
             {isManager
-              ? 'Review blockers raised by sales reps and reply with guidance.'
-              : 'Drafts auto-save and issues queue offline if your mobile signal drops.'}
+              ? 'Review blockers and attached photo proof raised by sales reps.'
+              : 'Attach compressed photo proof directly from your camera — drafts and issues save offline.'}
           </p>
         </div>
 
@@ -205,7 +274,6 @@ export default function FieldIssuePanel({
         </div>
       )}
 
-      {/* Sales Rep Issue Form */}
       {!isManager && (
         <form
           onSubmit={handleSubmitIssue}
@@ -262,10 +330,59 @@ export default function FieldIssuePanel({
             className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none sm:col-span-2"
           />
 
+          {/* Photo Proof Picker */}
+          <div className="rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-major">
+                <Camera className="h-3.5 w-3.5 text-minor" /> Attach Issue Photo Proof (Optional)
+              </span>
+              <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-major/30 bg-major-soft/70 px-3 py-1.5 text-xs font-bold text-major hover:bg-major hover:text-white">
+                <Camera className="h-3.5 w-3.5" />
+                <span>{compressingPhoto ? 'Compressing...' : proofPhoto ? 'Retake' : 'Take / Choose Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={compressingPhoto}
+                  onChange={(e) => void handleSelectPhoto(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {photoError && (
+              <p className="mt-2 rounded bg-minor-soft px-2.5 py-1 text-xs font-semibold text-minor-dark">
+                {photoError}
+              </p>
+            )}
+
+            {proofPhoto && (
+              <div className="mt-2 flex items-center gap-3 rounded-lg bg-slate-50 p-2">
+                <img
+                  src={proofPhoto.dataUrl}
+                  alt="Issue proof preview"
+                  className="h-14 w-18 rounded object-cover"
+                />
+                <div className="flex-1 text-xs">
+                  <p className="font-bold text-major">Photo Compressed</p>
+                  <p className="text-slate-500">{proofPhoto.sizeKb} KB</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProofPhoto(null)}
+                  aria-label="Remove issue photo"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-minor-soft hover:text-minor-dark"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end sm:col-span-2">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || compressingPhoto}
               className="min-h-[48px] w-full rounded-lg bg-minor px-5 py-2.5 text-sm font-bold text-white hover:bg-minor-dark disabled:opacity-50 sm:w-auto"
             >
               {submitting ? 'Sending Alert...' : 'Submit Issue Report'}
@@ -322,6 +439,23 @@ export default function FieldIssuePanel({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-700">{issue.description}</p>
+                    {issue.photo_url && (
+                      <a
+                        href={issue.photo_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 hover:border-minor"
+                      >
+                        <img
+                          src={issue.photo_url}
+                          alt="Field issue proof"
+                          className="h-12 w-16 rounded object-cover"
+                        />
+                        <span className="pr-1 text-xs font-semibold text-major">
+                          View Issue Photo
+                        </span>
+                      </a>
+                    )}
                     {issue.resolution_note && (
                       <p className="mt-1.5 rounded bg-major-soft/60 px-2.5 py-1.5 text-xs text-major">
                         <strong>Manager Response:</strong> {issue.resolution_note}

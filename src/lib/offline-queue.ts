@@ -1,4 +1,5 @@
 ﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import { uploadCompressedProofPhoto } from '@/lib/photo-upload';
 import type { IssuePriority, RepStatus, VisitOutcome } from '@/types/database';
 
 const DB_NAME = 'ethswitch-fieldforce-offline-v2';
@@ -34,6 +35,8 @@ export interface QueuedVisitPayload {
   clientMapsUrl: string | null;
   selectedInstitution: string | null;
   neutralityDeclared: boolean;
+  photoUrl?: string | null;
+  pendingPhotoDataUrl?: string | null;
 }
 
 export interface QueuedIssuePayload {
@@ -43,6 +46,8 @@ export interface QueuedIssuePayload {
   description: string;
   latitude: number | null;
   longitude: number | null;
+  photoUrl?: string | null;
+  pendingPhotoDataUrl?: string | null;
 }
 
 export type OfflineQueueItem =
@@ -165,6 +170,14 @@ export async function syncOfflineQueue(supabase: SupabaseClient): Promise<{
   let synced = 0;
   let failed = 0;
 
+  let cachedUserId: string | null = null;
+  async function getUserId(): Promise<string | null> {
+    if (cachedUserId) return cachedUserId;
+    const { data } = await supabase.auth.getUser();
+    cachedUserId = data.user?.id ?? null;
+    return cachedUserId;
+  }
+
   for (const item of items) {
     let err: { message: string } | null = null;
 
@@ -183,6 +196,25 @@ export async function syncOfflineQueue(supabase: SupabaseClient): Promise<{
       err = error;
     } else if (item.kind === 'visit') {
       const p = item.payload;
+      let resolvedPhotoUrl = p.photoUrl ?? null;
+
+      if (!resolvedPhotoUrl && p.pendingPhotoDataUrl) {
+        const uid = await getUserId();
+        if (uid) {
+          try {
+            resolvedPhotoUrl = await uploadCompressedProofPhoto(
+              supabase,
+              uid,
+              'visits',
+              p.pendingPhotoDataUrl
+            );
+          } catch {
+            // Keep syncing the visit text even if image upload fails
+            resolvedPhotoUrl = null;
+          }
+        }
+      }
+
       const { error } = await supabase.rpc('log_merchant_visit_clean', {
         p_business_name: p.businessName,
         p_business_type: p.businessType,
@@ -198,10 +230,29 @@ export async function syncOfflineQueue(supabase: SupabaseClient): Promise<{
         p_client_maps_url: p.clientMapsUrl,
         p_selected_institution: p.selectedInstitution,
         p_neutrality_declared: p.neutralityDeclared,
+        p_photo_url: resolvedPhotoUrl,
       });
       err = error;
     } else {
       const p = item.payload;
+      let resolvedPhotoUrl = p.photoUrl ?? null;
+
+      if (!resolvedPhotoUrl && p.pendingPhotoDataUrl) {
+        const uid = await getUserId();
+        if (uid) {
+          try {
+            resolvedPhotoUrl = await uploadCompressedProofPhoto(
+              supabase,
+              uid,
+              'issues',
+              p.pendingPhotoDataUrl
+            );
+          } catch {
+            resolvedPhotoUrl = null;
+          }
+        }
+      }
+
       const { error } = await supabase.rpc('submit_field_issue', {
         p_category: p.category,
         p_priority: p.priority,
@@ -209,6 +260,7 @@ export async function syncOfflineQueue(supabase: SupabaseClient): Promise<{
         p_description: p.description,
         p_latitude: p.latitude,
         p_longitude: p.longitude,
+        p_photo_url: resolvedPhotoUrl,
       });
       err = error;
     }

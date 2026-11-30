@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -12,11 +13,20 @@ import {
   Building2,
   Phone,
   RotateCcw,
+  Camera,
+  X,
+  CopyCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { captureCurrentPosition, formatDistance } from '@/lib/geo';
+import { captureCurrentPosition, formatDistance, getEthiopiaDateISO } from '@/lib/geo';
 import { enqueueVisitReport } from '@/lib/offline-queue';
+import {
+  compressImageFile,
+  uploadCompressedProofPhoto,
+  type CompressedPhoto,
+} from '@/lib/photo-upload';
 import type {
+  DuplicateMerchantMatch,
   MerchantVisitRecord,
   Profile,
   RepTargetPerformance,
@@ -102,13 +112,22 @@ export default function VisitReportPanel({
   const [pinning, setPinning] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
+  // Compressed Photo Proof state
+  const [proofPhoto, setProofPhoto] = useState<CompressedPhoto | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  // 30-Day Duplicate Merchant Detection state
+  const [duplicates, setDuplicates] = useState<DuplicateMerchantMatch[]>([]);
+  const [checkingDup, setCheckingDup] = useState(false);
+
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'major' | 'minor'; text: string } | null>(null);
 
-  // Restore saved draft if phone call or browser refresh interrupted typing
+  // Restore saved draft if phone call or refresh interrupted typing
   useEffect(() => {
     try {
       const raw = localStorage.getItem(DRAFT_KEY);
@@ -137,7 +156,7 @@ export default function VisitReportPanel({
     setDraftLoaded(true);
   }, []);
 
-  // Auto-save form draft while typing
+  // Auto-save draft
   useEffect(() => {
     if (!draftLoaded) return;
     const hasData = Boolean(
@@ -182,6 +201,41 @@ export default function VisitReportPanel({
     clientMapsUrl,
   ]);
 
+  // Debounced 30-Day Duplicate Merchant Check (business name or phone digits)
+  useEffect(() => {
+    const cleanName = businessName.trim();
+    const cleanDigits = contactPhone.replace(/[^0-9]/g, '');
+
+    if ((cleanName.length < 3 && cleanDigits.length < 7) || !navigator.onLine) {
+      setDuplicates([]);
+      setCheckingDup(false);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      setCheckingDup(true);
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc('check_duplicate_merchant', {
+        p_business_name: cleanName.length >= 3 ? cleanName : null,
+        p_contact_phone: cleanDigits.length >= 7 ? contactPhone.trim() : null,
+      });
+
+      if (!active) return;
+      if (!error && Array.isArray(data)) {
+        setDuplicates(data as DuplicateMerchantMatch[]);
+      } else {
+        setDuplicates([]);
+      }
+      setCheckingDup(false);
+    }, 450);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [businessName, contactPhone]);
+
   function clearFormAndDraft() {
     setBusinessName('');
     setBusinessType('Restaurant / Cafe');
@@ -195,6 +249,9 @@ export default function VisitReportPanel({
     setClientLocationNote('');
     setClientMapsUrl('');
     setPinnedCoords(null);
+    setProofPhoto(null);
+    setPhotoError(null);
+    setDuplicates([]);
     setNeutralityDeclared(false);
     setRestoredDraft(false);
     setGpsError(null);
@@ -203,6 +260,22 @@ export default function VisitReportPanel({
     } catch {
       // ignore
     }
+  }
+
+  async function handleSelectPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCompressingPhoto(true);
+    setPhotoError(null);
+    try {
+      const compressed = await compressImageFile(file, 1024, 0.72);
+      setProofPhoto(compressed);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not process photo.');
+    }
+    setCompressingPhoto(false);
   }
 
   const visitsDone =
@@ -265,7 +338,7 @@ export default function VisitReportPanel({
       }
     }
 
-    const offlinePayload = {
+    const basePayload = {
       businessName: businessName.trim(),
       businessType,
       contactName: contactName.trim(),
@@ -283,11 +356,14 @@ export default function VisitReportPanel({
     };
 
     if (!navigator.onLine) {
-      await enqueueVisitReport(offlinePayload);
+      await enqueueVisitReport({
+        ...basePayload,
+        pendingPhotoDataUrl: proofPhoto?.dataUrl ?? null,
+      });
       clearFormAndDraft();
       setFeedback({
         kind: 'minor',
-        text: 'Saved merchant visit offline on your phone. It will auto-sync and notify your Supervisor when signal returns.',
+        text: 'Saved merchant visit (and compressed photo if attached) offline on your phone. Auto-syncs when signal returns.',
       });
       setSubmitting(false);
       return;
@@ -295,25 +371,57 @@ export default function VisitReportPanel({
 
     const supabase = createClient();
 
+    // Upload compressed photo first if attached
+    let uploadedPhotoUrl: string | null = null;
+    if (proofPhoto) {
+      try {
+        uploadedPhotoUrl = await uploadCompressedProofPhoto(
+          supabase,
+          profile.id,
+          'visits',
+          proofPhoto.dataUrl
+        );
+      } catch (uploadErr) {
+        await enqueueVisitReport({
+          ...basePayload,
+          pendingPhotoDataUrl: proofPhoto.dataUrl,
+        });
+        clearFormAndDraft();
+        setFeedback({
+          kind: 'minor',
+          text: `Photo upload paused on weak signal (${
+            uploadErr instanceof Error ? uploadErr.message : 'network error'
+          }). Entire visit + photo queued safely offline and will auto-sync.`,
+        });
+        setSubmitting(false);
+        return;
+      }
+    }
+
     const { data, error } = await supabase.rpc('log_merchant_visit_clean', {
-      p_business_name: offlinePayload.businessName,
-      p_business_type: offlinePayload.businessType,
-      p_contact_name: offlinePayload.contactName,
-      p_contact_phone: offlinePayload.contactPhone,
-      p_outcome: offlinePayload.outcome,
-      p_objection_reason: offlinePayload.objectionReason,
-      p_follow_up_date: offlinePayload.followUpDate,
-      p_communication_notes: offlinePayload.communicationNotes,
-      p_latitude: offlinePayload.latitude,
-      p_longitude: offlinePayload.longitude,
-      p_client_location_note: offlinePayload.clientLocationNote,
-      p_client_maps_url: offlinePayload.clientMapsUrl,
-      p_selected_institution: offlinePayload.selectedInstitution,
-      p_neutrality_declared: offlinePayload.neutralityDeclared,
+      p_business_name: basePayload.businessName,
+      p_business_type: basePayload.businessType,
+      p_contact_name: basePayload.contactName,
+      p_contact_phone: basePayload.contactPhone,
+      p_outcome: basePayload.outcome,
+      p_objection_reason: basePayload.objectionReason,
+      p_follow_up_date: basePayload.followUpDate,
+      p_communication_notes: basePayload.communicationNotes,
+      p_latitude: basePayload.latitude,
+      p_longitude: basePayload.longitude,
+      p_client_location_note: basePayload.clientLocationNote,
+      p_client_maps_url: basePayload.clientMapsUrl,
+      p_selected_institution: basePayload.selectedInstitution,
+      p_neutrality_declared: basePayload.neutralityDeclared,
+      p_photo_url: uploadedPhotoUrl,
     });
 
     if (error) {
-      await enqueueVisitReport(offlinePayload);
+      await enqueueVisitReport({
+        ...basePayload,
+        photoUrl: uploadedPhotoUrl,
+        pendingPhotoDataUrl: uploadedPhotoUrl ? null : proofPhoto?.dataUrl ?? null,
+      });
       clearFormAndDraft();
       setFeedback({
         kind: 'minor',
@@ -381,7 +489,7 @@ export default function VisitReportPanel({
             Merchant Communication & Field Pitch Report
           </h2>
           <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-            Drafts auto-save as you type, and reports queue safely offline if 3G/4G drops.
+            Includes automatic 30-day duplicate checks, compressed storefront photo proof, and offline queuing.
           </p>
         </div>
 
@@ -480,6 +588,48 @@ export default function VisitReportPanel({
           className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-minor focus:outline-none"
         />
 
+        {/* Real-Time 30-Day Duplicate Merchant Detection Alert */}
+        {(checkingDup || duplicates.length > 0) && (
+          <div className="rounded-xl border-2 border-minor/50 bg-minor-soft/70 p-3.5 text-xs sm:col-span-2">
+            {checkingDup ? (
+              <p className="font-semibold text-minor-dark">Checking recent 30-day visits...</p>
+            ) : (
+              <div>
+                <div className="flex items-center gap-1.5 font-extrabold text-minor-dark">
+                  <CopyCheck className="h-4 w-4 shrink-0 text-minor" />
+                  <span>
+                    Possible Duplicate Merchant ({duplicates.length} match
+                    {duplicates.length === 1 ? '' : 'es'} in last 30 days)
+                  </span>
+                </div>
+                <p className="mt-0.5 text-slate-700">
+                  Confirm this is a new follow-up before submitting so daily counts stay accurate:
+                </p>
+                <ul className="mt-2 space-y-1.5">
+                  {duplicates.map((d) => (
+                    <li
+                      key={d.visit_id}
+                      className="rounded-lg border border-minor/25 bg-white px-3 py-2 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <strong className="text-major">{d.business_name}</strong>
+                        <span className="rounded-full bg-major-soft px-2 py-0.5 font-bold capitalize text-major">
+                          {d.outcome.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-slate-600">
+                        Visited by <strong>{d.rep_name}</strong> on{' '}
+                        {getEthiopiaDateISO(new Date(d.created_at))}
+                        {d.client_location_note ? ` · ${d.client_location_note}` : ''}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="sm:col-span-2">
           <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-600">
             <Building2 className="h-3.5 w-3.5 text-major" /> Merchant&apos;s Preferred Bank or Wallet (Optional)
@@ -565,7 +715,58 @@ export default function VisitReportPanel({
           </div>
         </div>
 
-        {/* Persuasion Outcome (48px thumb-friendly buttons) */}
+        {/* Compressed Photo Proof Upload (Storefront / Visit Proof) */}
+        <div className="rounded-lg border border-slate-200 bg-white p-3.5 sm:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-major">
+              <Camera className="h-3.5 w-3.5 text-minor" /> Storefront Photo Proof (Optional · Auto-Compressed)
+            </label>
+            <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-major/30 bg-major-soft/70 px-3 py-1.5 text-xs font-bold text-major hover:bg-major hover:text-white">
+              <Camera className="h-3.5 w-3.5" />
+              <span>{compressingPhoto ? 'Compressing...' : proofPhoto ? 'Retake Photo' : 'Take / Choose Photo'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={compressingPhoto}
+                onChange={(e) => void handleSelectPhoto(e)}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {photoError && (
+            <p className="mt-2 rounded-md bg-minor-soft px-3 py-1.5 text-xs font-semibold text-minor-dark">
+              {photoError}
+            </p>
+          )}
+
+          {proofPhoto && (
+            <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+              <img
+                src={proofPhoto.dataUrl}
+                alt="Compressed storefront preview"
+                className="h-16 w-20 rounded-md object-cover"
+              />
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="font-bold text-major">Ready to Upload</p>
+                <p className="text-slate-500">
+                  Compressed size: <strong>{proofPhoto.sizeKb} KB</strong> ({proofPhoto.width}×{proofPhoto.height})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofPhoto(null)}
+                aria-label="Remove photo"
+                className="rounded-lg p-2 text-slate-500 hover:bg-minor-soft hover:text-minor-dark"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Persuasion Outcome */}
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-500">
             Communication Outcome
@@ -656,10 +857,10 @@ export default function VisitReportPanel({
         <div className="flex justify-end sm:col-span-2">
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || compressingPhoto}
             className="min-h-[48px] w-full rounded-lg bg-minor px-5 py-2.5 text-sm font-bold text-white hover:bg-minor-dark disabled:opacity-50 sm:w-auto"
           >
-            {submitting ? 'Saving & Notifying Managers...' : 'Submit Communication Report'}
+            {submitting ? 'Saving & Uploading...' : 'Submit Communication Report'}
           </button>
         </div>
       </form>
@@ -775,6 +976,23 @@ export default function VisitReportPanel({
                         </span>
                       )}
                     </div>
+                    {v.photo_url && (
+                      <a
+                        href={v.photo_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 hover:border-minor"
+                      >
+                        <img
+                          src={v.photo_url}
+                          alt="Visit proof"
+                          className="h-10 w-14 rounded object-cover"
+                        />
+                        <span className="pr-1 text-[11px] font-semibold text-major">
+                          View Proof Photo
+                        </span>
+                      </a>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end gap-1.5 text-right text-xs">

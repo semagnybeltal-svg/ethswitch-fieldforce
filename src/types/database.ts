@@ -95,6 +95,7 @@ export interface MerchantVisitRecord {
   client_maps_url: string | null;
   selected_institution: string | null;
   neutrality_declared?: boolean;
+  photo_url?: string | null;
   latitude: number | null;
   longitude: number | null;
   distance_meters: number | null;
@@ -102,6 +103,17 @@ export interface MerchantVisitRecord {
   same_spot_flag: boolean;
   created_at: string;
   rep?: { full_name: string; email: string } | null;
+}
+
+export interface DuplicateMerchantMatch {
+  visit_id: string;
+  business_name: string;
+  contact_name: string;
+  contact_phone: string | null;
+  outcome: VisitOutcome;
+  rep_name: string;
+  client_location_note: string | null;
+  created_at: string;
 }
 
 export interface DailyPlanRecord {
@@ -128,6 +140,7 @@ export interface FieldIssueRecord {
   status: IssueStatus;
   resolution_note: string | null;
   resolved_by: string | null;
+  photo_url?: string | null;
   latitude: number | null;
   longitude: number | null;
   distance_meters: number | null;
