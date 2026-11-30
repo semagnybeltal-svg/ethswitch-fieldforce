@@ -12,12 +12,17 @@ import {
   CheckCircle2,
   Target,
   Clock,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { formatDualEthiopianClock } from '@/lib/geo';
+import { formatDualEthiopianClock, getEthiopiaDateISO } from '@/lib/geo';
 import { QUEUE_SYNCED_EVENT } from '@/lib/offline-queue';
+import { useLanguage } from '@/contexts/LanguageContext';
 import AttendancePanel from '@/components/AttendancePanel';
 import PerformanceCharts from '@/components/PerformanceCharts';
+import MissingCheckInRollCall from '@/components/MissingCheckInRollCall';
+import FollowUpAlertPanel from '@/components/FollowUpAlertPanel';
+import BroadcastAnnouncementsPanel from '@/components/BroadcastAnnouncementsPanel';
 import type {
   DailyTrendPoint,
   FieldIssueRecord,
@@ -29,8 +34,10 @@ import type {
 } from '@/types/database';
 
 export default function DashboardOverviewPage() {
+  const { t } = useLanguage();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<StatusHistoryRecord[]>([]);
+  const [todayCheckIns, setTodayCheckIns] = useState<StatusHistoryRecord[]>([]);
   const [visits, setVisits] = useState<MerchantVisitRecord[]>([]);
   const [issues, setIssues] = useState<FieldIssueRecord[]>([]);
   const [trendRows, setTrendRows] = useState<DailyTrendPoint[]>([]);
@@ -41,8 +48,8 @@ export default function DashboardOverviewPage() {
   const [clock, setClock] = useState(() => formatDualEthiopianClock(new Date()));
 
   useEffect(() => {
-    const t = setInterval(() => setClock(formatDualEthiopianClock(new Date())), 30000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setClock(formatDualEthiopianClock(new Date())), 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -105,11 +112,18 @@ export default function DashboardOverviewPage() {
         .limit(10);
       setHistory((statusRows ?? []) as StatusHistoryRecord[]);
     } else {
-      const { data: statusView } = await supabase
-        .from('v_rep_latest_status')
-        .select('*')
-        .order('full_name');
+      const todayStart = `${getEthiopiaDateISO()}T00:00:00+03:00`;
+      const [{ data: statusView }, { data: todayRows }] = await Promise.all([
+        supabase.from('v_rep_latest_status').select('*').order('full_name'),
+        supabase
+          .from('status_history')
+          .select('*')
+          .eq('status', 'checked_in')
+          .gte('recorded_at', todayStart)
+          .limit(300),
+      ]);
       setLatestStatuses((statusView ?? []) as RepLatestStatus[]);
+      setTodayCheckIns((todayRows ?? []) as StatusHistoryRecord[]);
     }
 
     setLoading(false);
@@ -167,42 +181,52 @@ export default function DashboardOverviewPage() {
               <span className="text-white/80">{clock.gregorian}</span>
             </div>
             <h1 className="mt-2.5 text-lg font-extrabold tracking-tight sm:text-xl">
-              Welcome back, {profile.full_name.split(' ')[0]}
+              {t('welcomeBack')}, {profile.full_name.split(' ')[0]}
             </h1>
             <p className="mt-0.5 text-xs text-slate-300">
               {profile.role === 'bd_manager'
-                ? 'Nationwide EthSwitch Field Operations · Addis Ababa & Regional Hubs'
+                ? t('heroBdmSub')
                 : profile.role === 'sales_supervisor'
-                ? 'Team Attendance Control (3:00 LT / 11:30 LT) & Daily Performance'
+                ? t('heroSupSub')
                 : profile.locations
-                ? `Assigned Territory: ${profile.locations.region_name} — ${profile.locations.name}`
-                : 'Ready for today’s merchant outreach'}
+                ? `${t('assignedTerritory')}: ${profile.locations.region_name} — ${profile.locations.name}`
+                : t('heroRepFallback')}
             </p>
           </div>
 
-          <Link
-            href={isManager ? '/dashboard/team' : '/dashboard/activity'}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-minor px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-minor-dark"
-          >
-            {isManager ? (
-              <>
-                <Users className="h-4 w-4" /> Manage Team
-              </>
-            ) : (
-              <>
-                <MessageSquarePlus className="h-4 w-4" /> + Log Merchant Visit
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {isManager && (
+              <Link
+                href="/dashboard/team#exports"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-minor" /> {t('exportsPdf')}
+              </Link>
             )}
-          </Link>
+            <Link
+              href={isManager ? '/dashboard/team' : '/dashboard/activity'}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-minor px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-minor-dark"
+            >
+              {isManager ? (
+                <>
+                  <Users className="h-4 w-4" /> {t('manageTeam')}
+                </>
+              ) : (
+                <>
+                  <MessageSquarePlus className="h-4 w-4" /> {t('logMerchantVisit')}
+                </>
+              )}
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* Upgraded Executive KPI Cards (2x2 on phones, 4x1 on desktop) */}
+      {/* Upgraded Executive KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              {isManager ? 'Active Reps' : 'My Visits'}
+              {isManager ? t('kpiActiveReps') : t('kpiMyVisits')}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-major-soft text-major">
               <Users className="h-4 w-4" />
@@ -225,7 +249,7 @@ export default function DashboardOverviewPage() {
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              {isManager ? 'Team Visits' : 'Convinced'}
+              {isManager ? t('kpiTeamVisits') : t('kpiConvinced')}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-minor-soft text-minor">
               <Target className="h-4 w-4" />
@@ -250,7 +274,7 @@ export default function DashboardOverviewPage() {
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              {isManager ? 'Convinced' : 'Month Goal'}
+              {isManager ? t('kpiConvinced') : t('kpiMonthGoal')}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-major-soft text-major">
               <CheckCircle2 className="h-4 w-4" />
@@ -260,14 +284,14 @@ export default function DashboardOverviewPage() {
             {isManager ? totalConvincedToday : profile.monthly_visit_target || 160}
           </p>
           <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-            {isManager ? 'Agreed today' : 'Monthly visit target'}
+            {isManager ? t('agreedToday') : t('monthlyTargetSub')}
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              Open Issues
+              {t('kpiOpenIssues')}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-minor-soft text-minor">
               <AlertTriangle className="h-4 w-4" />
@@ -275,10 +299,26 @@ export default function DashboardOverviewPage() {
           </div>
           <p className="mt-2 text-2xl font-extrabold text-minor-dark">{issues.length}</p>
           <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-            {issues.length === 0 ? 'All clear today' : 'Needs follow-up'}
+            {issues.length === 0 ? t('allClearToday') : t('needsFollowUp')}
           </p>
         </div>
       </div>
+
+      {/* Broadcast Announcements (Manager Composer + Rep Read Receipts) */}
+      <BroadcastAnnouncementsPanel profile={profile} monitoredReps={latestStatuses} />
+
+      {/* For Sales Rep: Today's & Overdue Follow-Up Alerts */}
+      {profile.role === 'sales_rep' && (
+        <FollowUpAlertPanel visits={visits} onUpdated={loadData} />
+      )}
+
+      {/* For Supervisors & BD Manager: 3:15 LT Missing Check-In Roll Call */}
+      {isManager && (
+        <MissingCheckInRollCall
+          latestStatuses={latestStatuses}
+          todayCheckInLogs={todayCheckIns}
+        />
+      )}
 
       {/* For Sales Rep: Quick 3:00 LT / 11:30 LT Attendance right on Overview */}
       {profile.role === 'sales_rep' && (
@@ -300,7 +340,7 @@ export default function DashboardOverviewPage() {
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-minor" />
               <div>
-                <h3 className="text-sm font-bold text-major">Supervisor Attention Required Today</h3>
+                <h3 className="text-sm font-bold text-major">{t('attentionTitle')}</h3>
                 <p className="mt-0.5 text-xs text-slate-700">
                   {lateOrEarlyToday > 0 &&
                     `${lateOrEarlyToday} late check-in (after 3:00 LT) or early check-out (before 11:30 LT) · `}
@@ -312,7 +352,7 @@ export default function DashboardOverviewPage() {
               href="/dashboard/team"
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-major px-3.5 py-2 text-xs font-semibold text-white hover:bg-major-dark"
             >
-              Review Attendance & Team <ArrowRight className="h-3.5 w-3.5" />
+              {t('reviewAttendanceTeam')} <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </section>
@@ -335,12 +375,10 @@ export default function DashboardOverviewPage() {
             <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
           </div>
           <h3 className="mt-3 text-sm font-bold text-major">
-            {isManager ? 'Rep Activity Monitor' : 'Log Merchant Visits & Plan'}
+            {isManager ? t('cardActivityMgrTitle') : t('cardActivityRepTitle')}
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            {isManager
-              ? 'Approve or flag check-ins, inspect every merchant visit, map pin, and next-day plan.'
-              : 'Submit merchant communication reports, drop client map pins, and save tomorrow’s plan.'}
+            {isManager ? t('cardActivityMgrDesc') : t('cardActivityRepDesc')}
           </p>
         </Link>
 
@@ -354,31 +392,23 @@ export default function DashboardOverviewPage() {
             </span>
             <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
           </div>
-          <h3 className="mt-3 text-sm font-bold text-major">Field Issues & Escalations</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Report urgent blockers from the field or respond and resolve open escalations.
-          </p>
+          <h3 className="mt-3 text-sm font-bold text-major">{t('cardIssuesTitle')}</h3>
+          <p className="mt-1 text-xs text-slate-500">{t('cardIssuesDesc')}</p>
         </Link>
 
         {isManager && (
           <Link
-            href="/dashboard/team"
+            href="/dashboard/team#exports"
             className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:border-minor"
           >
             <div className="flex items-center justify-between">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-minor-soft text-minor">
-                <Users className="h-5 w-5" />
+                <FileSpreadsheet className="h-5 w-5" />
               </span>
               <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-1 group-hover:text-minor" />
             </div>
-            <h3 className="mt-3 text-sm font-bold text-major">
-              {profile.role === 'bd_manager' ? 'Team Control & Email Accounts' : 'Attendance Control & Team'}
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {profile.role === 'bd_manager'
-                ? 'Add sales reps by email, assign supervisors & 57 zones, and control attendance & targets.'
-                : 'Control your team’s 3:00 LT / 11:30 LT check-in and check-out logs and track targets.'}
-            </p>
+            <h3 className="mt-3 text-sm font-bold text-major">{t('cardExportsTitle')}</h3>
+            <p className="mt-1 text-xs text-slate-500">{t('cardExportsDesc')}</p>
           </Link>
         )}
       </div>

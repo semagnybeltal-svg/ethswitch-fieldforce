@@ -5,13 +5,15 @@ export type VisitOutcome = 'convinced' | 'follow_up' | 'not_interested';
 export type IssuePriority = 'normal' | 'urgent';
 export type IssueStatus = 'open' | 'in_review' | 'resolved';
 export type VideoCallStatus = 'ringing' | 'active' | 'ended' | 'declined' | 'cancelled';
+export type AnnouncementAudience = 'all' | 'addis' | 'regional' | 'my_team';
 export type NotificationType =
   | 'attendance_alert'
   | 'visit_report'
   | 'field_issue'
   | 'issue_update'
   | 'merchant_decision'
-  | 'video_call';
+  | 'video_call'
+  | 'announcement';
 
 export interface LocationRecord {
   id: string;
@@ -165,6 +167,26 @@ export interface VideoCallRecord {
   updated_at: string;
   rep?: { full_name: string; email: string } | null;
   answerer?: { full_name: string; email: string } | null;
+}
+
+export interface AnnouncementReadRecord {
+  announcement_id: string;
+  user_id: string;
+  read_at: string;
+  reader?: { full_name: string; email: string } | null;
+}
+
+export interface BroadcastAnnouncementRecord {
+  id: string;
+  author_id: string;
+  title: string;
+  body: string;
+  priority: IssuePriority;
+  target_audience: AnnouncementAudience;
+  is_active: boolean;
+  created_at: string;
+  author?: { full_name: string; role: UserRole } | null;
+  reads?: AnnouncementReadRecord[];
 }
 
 export interface NotificationRecord {

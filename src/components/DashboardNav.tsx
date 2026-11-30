@@ -3,43 +3,45 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LayoutDashboard, Activity, Video, Wrench, Users } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { UserRole } from '@/types/database';
 
 export default function DashboardNav({ role }: { role: UserRole }) {
   const pathname = usePathname();
+  const { t } = useLanguage();
   const isManager = role === 'sales_supervisor' || role === 'bd_manager';
 
   const links = [
     {
       href: '/dashboard',
-      label: 'Overview & Graphs',
-      mobileLabel: 'Overview',
+      label: t('navOverview'),
+      mobileLabel: t('navOverviewShort'),
       icon: LayoutDashboard,
     },
     {
       href: '/dashboard/activity',
-      label: isManager ? 'Rep Activity Monitor' : 'My Field Reports',
-      mobileLabel: isManager ? 'Activity' : 'Reports',
+      label: isManager ? t('navRepActivity') : t('navMyReports'),
+      mobileLabel: isManager ? t('navRepActivityShort') : t('navMyReportsShort'),
       icon: Activity,
     },
     {
       href: '/dashboard/calls',
-      label: 'Video Support',
-      mobileLabel: 'Calls',
+      label: t('navCalls'),
+      mobileLabel: t('navCallsShort'),
       icon: Video,
     },
     {
       href: '/dashboard/merchants',
-      label: 'Field Issues',
-      mobileLabel: 'Issues',
+      label: t('navIssues'),
+      mobileLabel: t('navIssuesShort'),
       icon: Wrench,
     },
     ...(isManager
       ? [
           {
             href: '/dashboard/team',
-            label: role === 'bd_manager' ? 'Team Control & Emails' : 'Attendance & Team',
-            mobileLabel: 'Team',
+            label: role === 'bd_manager' ? t('navTeamBdm') : t('navTeamSup'),
+            mobileLabel: t('navTeamShort'),
             icon: Users,
           },
         ]
