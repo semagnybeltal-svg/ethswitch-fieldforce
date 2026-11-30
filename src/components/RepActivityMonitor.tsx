@@ -9,12 +9,13 @@ import {
   AlertTriangle,
   CalendarCheck,
   MapPin,
-  ExternalLink,
   CheckCircle2,
   Flag,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatDistance, formatDualEthiopianClock } from '@/lib/geo';
+import { getSafeGoogleMapsUrl, hasValidCoordinates } from '@/lib/map-utils';
+import MapPinModal, { type MapPinSelection } from '@/components/MapPinModal';
 import type {
   AttendanceReviewStatus,
   DailyPlanRecord,
@@ -39,8 +40,11 @@ interface TimelineItem {
   repZone: string;
   title: string;
   detail: string;
+  landmark?: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  safeMapUrl: string | null;
   badges: { text: string; tone: 'major' | 'minor' }[];
-  mapUrl: string | null;
 }
 
 export default function RepActivityMonitor({
@@ -64,6 +68,7 @@ export default function RepActivityMonitor({
   const [kindFilter, setKindFilter] = useState<ActivityKind>('all');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [activeMapPin, setActiveMapPin] = useState<MapPinSelection | null>(null);
 
   const repMap = useMemo(() => {
     const m = new Map<string, RepLatestStatus>();
@@ -123,11 +128,11 @@ export default function RepActivityMonitor({
         repZone: rep?.region_name ?? 'Unassigned',
         title: `Attendance: ${s.status.replace('_', ' ').toUpperCase()}`,
         detail: s.notes ? `Rep Note: ${s.notes}` : 'GPS-verified attendance stamp.',
+        landmark: s.notes,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        safeMapUrl: getSafeGoogleMapsUrl(null, s.latitude, s.longitude),
         badges,
-        mapUrl:
-          s.latitude !== null && s.longitude !== null
-            ? `https://www.google.com/maps?q=${s.latitude},${s.longitude}`
-            : null,
       });
     });
 
@@ -138,13 +143,6 @@ export default function RepActivityMonitor({
       ];
       if (v.same_spot_flag) badges.push({ text: 'Same-Spot GPS Flag', tone: 'minor' });
       if (v.within_geofence === false) badges.push({ text: 'Out-of-Zone', tone: 'minor' });
-
-      const mapUrl =
-        v.client_maps_url && /^https?:\/\//i.test(v.client_maps_url.trim())
-          ? v.client_maps_url.trim()
-          : v.latitude !== null && v.longitude !== null
-          ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}`
-          : null;
 
       items.push({
         id: `visit-${v.id}`,
@@ -162,8 +160,11 @@ export default function RepActivityMonitor({
         ]
           .filter(Boolean)
           .join(' · '),
+        landmark: v.client_location_note,
+        latitude: v.latitude,
+        longitude: v.longitude,
+        safeMapUrl: getSafeGoogleMapsUrl(v.client_maps_url, v.latitude, v.longitude),
         badges,
-        mapUrl,
       });
     });
 
@@ -183,11 +184,11 @@ export default function RepActivityMonitor({
         repZone: rep?.region_name ?? 'Unassigned',
         title: `Field Issue: ${i.category}${i.merchant_name ? ` (${i.merchant_name})` : ''}`,
         detail: i.description,
+        landmark: i.merchant_name,
+        latitude: i.latitude,
+        longitude: i.longitude,
+        safeMapUrl: getSafeGoogleMapsUrl(null, i.latitude, i.longitude),
         badges,
-        mapUrl:
-          i.latitude !== null && i.longitude !== null
-            ? `https://www.google.com/maps?q=${i.latitude},${i.longitude}`
-            : null,
       });
     });
 
@@ -204,8 +205,10 @@ export default function RepActivityMonitor({
         detail: `Follow-ups planned: ${p.follow_ups_scheduled} · Target conversions: ${p.target_activations}${
           p.support_required ? ` · Support needed: ${p.support_required}` : ''
         }`,
+        latitude: null,
+        longitude: null,
+        safeMapUrl: null,
         badges: [{ text: 'Next-Day Plan', tone: 'major' }],
-        mapUrl: null,
       });
     });
 
@@ -223,177 +226,191 @@ export default function RepActivityMonitor({
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
-            <Activity className="h-5 w-5 text-minor" />
-            360° Individual Sales Rep Activity Monitor
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            {isBdManager
-              ? 'BD Manager Control: inspect every check-in/out (3:00 LT / 11:30 LT), merchant visit, photo proof, issue, and plan.'
-              : 'Sales Supervisor Monitor: control your assigned team check-in/out and inspect every field activity.'}
-          </p>
-        </div>
+    <>
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-major sm:text-lg">
+              <Activity className="h-5 w-5 text-minor" />
+              360° Individual Sales Rep Activity Monitor
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {isBdManager
+                ? 'BD Manager Control: inspect every check-in/out (3:00 LT / 11:30 LT), merchant visit, photo proof, issue, and plan.'
+                : 'Sales Supervisor Monitor: control your assigned team check-in/out and inspect every field activity.'}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedRepId}
-            onChange={(e) => setSelectedRepId(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-major focus:border-minor focus:outline-none"
-          >
-            <option value="all">All Monitored Reps ({reps.length})</option>
-            {reps.map((r) => (
-              <option key={r.rep_id} value={r.rep_id}>
-                {r.full_name} ({r.region_name ?? 'Unassigned'})
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedRepId}
+              onChange={(e) => setSelectedRepId(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-major focus:border-minor focus:outline-none"
+            >
+              <option value="all">All Monitored Reps ({reps.length})</option>
+              {reps.map((r) => (
+                <option key={r.rep_id} value={r.rep_id}>
+                  {r.full_name} ({r.region_name ?? 'Unassigned'})
+                </option>
+              ))}
+            </select>
 
-          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'attendance', label: 'Check-In/Out' },
-                { id: 'pitch', label: 'Visits' },
-                { id: 'issue', label: 'Issues' },
-                { id: 'plan', label: 'Plans' },
-              ] as { id: ActivityKind; label: string }[]
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setKindFilter(tab.id)}
-                className={`rounded-md px-2.5 py-1 transition ${
-                  kindFilter === tab.id ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'attendance', label: 'Check-In/Out' },
+                  { id: 'pitch', label: 'Visits' },
+                  { id: 'issue', label: 'Issues' },
+                  { id: 'plan', label: 'Plans' },
+                ] as { id: ActivityKind; label: string }[]
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setKindFilter(tab.id)}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    kindFilter === tab.id ? 'bg-major text-white' : 'text-slate-600 hover:text-major'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="mt-5">
-        {timeline.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-500">
-            No field activities recorded for this filter yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {timeline.slice(0, 40).map((item) => {
-              const dual = formatDualEthiopianClock(item.timestamp);
-              return (
-                <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3.5">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <div className="mt-0.5 rounded-lg bg-major-soft p-2">{iconFor(item.kind)}</div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-minor-dark">{item.repName}</span>
-                        <span className="text-[11px] text-slate-400">· {item.repZone}</span>
-                        {item.badges.map((b, idx) => (
-                          <span
-                            key={idx}
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
-                              b.tone === 'major'
-                                ? 'bg-major-soft text-major'
-                                : 'bg-minor-soft text-minor-dark'
-                            }`}
-                          >
-                            {b.text}
-                          </span>
-                        ))}
-                      </div>
-                      <p className="mt-1 text-sm font-semibold text-major">{item.title}</p>
-                      <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>
+        <div className="mt-5">
+          {timeline.length === 0 ? (
+            <p className="py-10 text-center text-sm text-slate-500">
+              No field activities recorded for this filter yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {timeline.slice(0, 40).map((item) => {
+                const dual = formatDualEthiopianClock(item.timestamp);
+                const canOpenMap =
+                  hasValidCoordinates(item.latitude, item.longitude) || Boolean(item.safeMapUrl);
 
-                      {item.photoUrl && (
-                        <a
-                          href={item.photoUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 hover:border-minor"
-                        >
-                          <img
-                            src={item.photoUrl}
-                            alt="Field photo proof"
-                            className="h-12 w-16 rounded object-cover"
-                          />
-                          <span className="pr-1 text-[11px] font-semibold text-major">
-                            Inspect Photo Proof
-                          </span>
-                        </a>
-                      )}
+                return (
+                  <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <div className="mt-0.5 rounded-lg bg-major-soft p-2">{iconFor(item.kind)}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-minor-dark">{item.repName}</span>
+                          <span className="text-[11px] text-slate-400">· {item.repZone}</span>
+                          {item.badges.map((b, idx) => (
+                            <span
+                              key={idx}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                                b.tone === 'major'
+                                  ? 'bg-major-soft text-major'
+                                  : 'bg-minor-soft text-minor-dark'
+                              }`}
+                            >
+                              {b.text}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="mt-1 text-sm font-semibold text-major">{item.title}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>
 
-                      {item.supervisorNote && (
-                        <p className="mt-1 rounded bg-major-soft/60 px-2 py-1 text-xs text-major">
-                          <strong>Supervisor Note:</strong> {item.supervisorNote}
-                        </p>
-                      )}
-
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {item.mapUrl && (
+                        {item.photoUrl && (
                           <a
-                            href={item.mapUrl}
+                            href={item.photoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded bg-major-soft px-2 py-1 text-[11px] font-semibold text-major hover:bg-major hover:text-white"
+                            className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 hover:border-minor"
                           >
-                            <MapPin className="h-3 w-3 text-minor" /> Verify Pin on Map{' '}
-                            <ExternalLink className="h-3 w-3" />
+                            <img
+                              src={item.photoUrl}
+                              alt="Field photo proof"
+                              className="h-12 w-16 rounded object-cover"
+                            />
+                            <span className="pr-1 text-[11px] font-semibold text-major">
+                              Inspect Photo Proof
+                            </span>
                           </a>
                         )}
 
-                        {item.kind === 'attendance' && item.rawEventId && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={noteDrafts[item.rawEventId] ?? ''}
-                              onChange={(e) =>
-                                setNoteDrafts((prev) => ({
-                                  ...prev,
-                                  [item.rawEventId!]: e.target.value,
-                                }))
-                              }
-                              placeholder="Supervisor remark..."
-                              className="w-40 rounded border border-slate-300 px-2 py-1 text-[11px]"
-                            />
-                            <button
-                              type="button"
-                              disabled={savingId === item.rawEventId}
-                              onClick={() => void handleReviewAttendance(item.rawEventId!, 'approved')}
-                              className="inline-flex items-center gap-1 rounded bg-major px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-major-dark disabled:opacity-50"
-                            >
-                              <CheckCircle2 className="h-3 w-3" /> Approve
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingId === item.rawEventId}
-                              onClick={() => void handleReviewAttendance(item.rawEventId!, 'flagged')}
-                              className="inline-flex items-center gap-1 rounded bg-minor px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
-                            >
-                              <Flag className="h-3 w-3" /> Flag
-                            </button>
-                          </div>
+                        {item.supervisorNote && (
+                          <p className="mt-1 rounded bg-major-soft/60 px-2 py-1 text-xs text-major">
+                            <strong>Supervisor Note:</strong> {item.supervisorNote}
+                          </p>
                         )}
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {canOpenMap && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveMapPin({
+                                  title: item.title,
+                                  subtitle: `${item.repName} · ${dual.ethiopian} (${dual.gregorian})`,
+                                  landmark: item.landmark,
+                                  latitude: item.latitude,
+                                  longitude: item.longitude,
+                                  mapsUrl: item.safeMapUrl,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-major-soft px-2.5 py-1 text-[11px] font-bold text-major hover:bg-major hover:text-white"
+                            >
+                              <MapPin className="h-3 w-3 text-minor" /> Verify Pin on Map
+                            </button>
+                          )}
+
+                          {item.kind === 'attendance' && item.rawEventId && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={noteDrafts[item.rawEventId] ?? ''}
+                                onChange={(e) =>
+                                  setNoteDrafts((prev) => ({
+                                    ...prev,
+                                    [item.rawEventId!]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Supervisor remark..."
+                                className="w-40 rounded border border-slate-300 px-2 py-1 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingId === item.rawEventId}
+                                onClick={() => void handleReviewAttendance(item.rawEventId!, 'approved')}
+                                className="inline-flex items-center gap-1 rounded bg-major px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-major-dark disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-3 w-3" /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingId === item.rawEventId}
+                                onClick={() => void handleReviewAttendance(item.rawEventId!, 'flagged')}
+                                className="inline-flex items-center gap-1 rounded bg-minor px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-minor-dark disabled:opacity-50"
+                              >
+                                <Flag className="h-3 w-3" /> Flag
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="text-right text-[11px] text-slate-500">
-                    <div className="font-bold text-minor-dark">{dual.ethiopian}</div>
-                    <div className="text-major">{dual.gregorian}</div>
-                    <div className="text-slate-400">
-                      {new Date(item.timestamp).toLocaleDateString()}
+                    <div className="text-right text-[11px] text-slate-500">
+                      <div className="font-bold text-minor-dark">{dual.ethiopian}</div>
+                      <div className="text-major">{dual.gregorian}</div>
+                      <div className="text-slate-400">
+                        {new Date(item.timestamp).toLocaleDateString()}
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </section>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <MapPinModal pin={activeMapPin} onClose={() => setActiveMapPin(null)} />
+    </>
   );
 }
