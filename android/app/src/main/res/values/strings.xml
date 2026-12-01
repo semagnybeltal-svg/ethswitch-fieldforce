@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EthSwitch FieldForce</string>
+    <string name="title_activity_main">EthSwitch FieldForce</string>
+    <string name="package_name">et.ethswitch.fieldforce</string>
+    <string name="custom_url_scheme">et.ethswitch.fieldforce</string>
+</resources>
