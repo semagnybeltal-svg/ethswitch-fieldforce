@@ -13,6 +13,9 @@ import {
   Target,
   Clock,
   FileSpreadsheet,
+  Trophy,
+  Video,
+  TrendingUp,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatDualEthiopianClock, getEthiopiaDateISO } from '@/lib/geo';
@@ -36,7 +39,9 @@ import type {
 } from '@/types/database';
 
 export default function DashboardOverviewPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const isAm = lang === 'am';
+
   const [profile, setProfile] = useState<Profile | null>(null);
   const [history, setHistory] = useState<StatusHistoryRecord[]>([]);
   const [todayCheckIns, setTodayCheckIns] = useState<StatusHistoryRecord[]>([]);
@@ -170,11 +175,11 @@ export default function DashboardOverviewPage() {
     totalTargetToday > 0 ? Math.min(100, Math.round((totalVisitsToday / totalTargetToday) * 100)) : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Executive Welcome Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-major via-[#1B243B] to-major p-5 text-white shadow-md">
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-major via-[#1B243B] to-major p-4 text-white shadow-md sm:p-5">
         <div className="pointer-events-none absolute -top-10 -right-10 h-36 w-36 rounded-full bg-minor/20 blur-2xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
+        <div className="relative flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-minor-soft">
               <Clock className="h-3.5 w-3.5 text-minor" />
@@ -182,7 +187,7 @@ export default function DashboardOverviewPage() {
               <span className="text-white/50">·</span>
               <span className="text-white/80">{clock.gregorian}</span>
             </div>
-            <h1 className="mt-2.5 text-lg font-extrabold tracking-tight sm:text-xl">
+            <h1 className="mt-2 text-lg font-extrabold tracking-tight sm:mt-2.5 sm:text-xl">
               {t('welcomeBack')}, {profile.full_name.split(' ')[0]}
             </h1>
             <p className="mt-0.5 text-xs text-slate-300">
@@ -196,7 +201,7 @@ export default function DashboardOverviewPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden flex-wrap items-center gap-2 sm:flex">
             {isManager && (
               <Link
                 href="/dashboard/team#exports"
@@ -223,9 +228,97 @@ export default function DashboardOverviewPage() {
         </div>
       </section>
 
-      {/* Upgraded Executive KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+      {/* Mobile App Horizontal Scrollable Quick-Action Pills */}
+      <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 pb-1 md:hidden">
+        {!isManager ? (
+          <>
+            <a
+              href="#attendance"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-major px-3.5 py-2 text-xs font-bold text-white shadow-xs"
+            >
+              <Clock className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ሰዓት ምዝገባ' : 'Check-In'}
+            </a>
+            <Link
+              href="/dashboard/activity"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-minor px-3.5 py-2 text-xs font-bold text-white shadow-xs"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              {isAm ? 'ጉብኝት መዝግብ' : 'Log Visit'}
+            </Link>
+            <Link
+              href="/dashboard/calls"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <Video className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ቪዲዮ ድጋፍ' : 'Video Call'}
+            </Link>
+            <a
+              href="#leaderboard"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <Trophy className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ደረጃ' : 'Leaderboard'}
+            </a>
+            <a
+              href="#graphs"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <TrendingUp className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ግራፎች' : 'Graphs'}
+            </a>
+          </>
+        ) : (
+          <>
+            <Link
+              href="/dashboard/activity"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-major px-3.5 py-2 text-xs font-bold text-white shadow-xs"
+            >
+              <Activity className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ካርታ እና እንቅስቃሴ' : 'Field Map'}
+            </Link>
+            <Link
+              href="/dashboard/team#exports"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-minor px-3.5 py-2 text-xs font-bold text-white shadow-xs"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              {t('exportsPdf')}
+            </Link>
+            <Link
+              href="/dashboard/calls"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <Video className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ቪዲዮ ጥሪ' : 'Calls'}
+            </Link>
+            <a
+              href="#leaderboard"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <Trophy className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ደረጃ' : 'Leaderboard'}
+            </a>
+            <a
+              href="#graphs"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <TrendingUp className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ግራፎች' : 'Graphs'}
+            </a>
+            <Link
+              href="/dashboard/merchants"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-major/20 bg-white px-3.5 py-2 text-xs font-bold text-major"
+            >
+              <Wrench className="h-3.5 w-3.5 text-minor" />
+              {isAm ? 'ችግሮች' : 'Issues'}
+            </Link>
+          </>
+        )}
+      </div>
+
+      {/* Horizontal Swipeable App KPI Strip on Phones, 4-Column Grid on Desktop */}
+      <div className="no-scrollbar -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 md:pb-0 lg:grid-cols-4">
+        <div className="min-w-[162px] shrink-0 snap-start rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
               {isManager ? t('kpiActiveReps') : t('kpiMyVisits')}
@@ -248,7 +341,7 @@ export default function DashboardOverviewPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <div className="min-w-[162px] shrink-0 snap-start rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
               {isManager ? t('kpiTeamVisits') : t('kpiConvinced')}
@@ -273,7 +366,7 @@ export default function DashboardOverviewPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <div className="min-w-[162px] shrink-0 snap-start rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
               {isManager ? t('kpiConvinced') : t('kpiMonthGoal')}
@@ -290,7 +383,7 @@ export default function DashboardOverviewPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <div className="min-w-[162px] shrink-0 snap-start rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
               {t('kpiOpenIssues')}
@@ -327,19 +420,25 @@ export default function DashboardOverviewPage() {
 
       {/* For Sales Rep: Quick 3:00 LT / 11:30 LT Attendance right on Overview */}
       {profile.role === 'sales_rep' && (
-        <AttendancePanel profile={profile} recentHistory={history} onEventRecorded={loadData} />
+        <div id="attendance" className="scroll-mt-20">
+          <AttendancePanel profile={profile} recentHistory={history} onEventRecorded={loadData} />
+        </div>
       )}
 
       {/* Weekly Leaderboard & 3:00 LT On-Time Attendance Streaks */}
-      <WeeklyLeaderboardPanel profile={profile} />
+      <div id="leaderboard" className="scroll-mt-20">
+        <WeeklyLeaderboardPanel profile={profile} />
+      </div>
 
       {/* Interactive Sales Performance Progress Graphs */}
-      <PerformanceCharts
-        trendRows={trendRows}
-        targetPerformance={targetPerformance}
-        visits={visits}
-        role={profile.role}
-      />
+      <div id="graphs" className="scroll-mt-20">
+        <PerformanceCharts
+          trendRows={trendRows}
+          targetPerformance={targetPerformance}
+          visits={visits}
+          role={profile.role}
+        />
+      </div>
 
       {/* Manager Attention Strip */}
       {isManager && (issues.length > 0 || lateOrEarlyToday > 0) && (
@@ -366,8 +465,8 @@ export default function DashboardOverviewPage() {
         </section>
       )}
 
-      {/* Fast Navigation Cards */}
-      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+      {/* Fast Navigation Cards (Desktop & Tablet) */}
+      <div className="hidden gap-4 sm:grid sm:grid-cols-2 lg:grid-cols-3">
         <Link
           href="/dashboard/activity"
           className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:border-minor"
