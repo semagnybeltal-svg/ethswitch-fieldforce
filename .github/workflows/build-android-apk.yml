@@ -8,6 +8,8 @@ on:
     paths:
       - 'android/**'
       - 'capacitor.config.ts'
+      - 'public/ethswitch-logo.png'
+      - 'scripts/generate-android-assets.mjs'
       - '.github/workflows/build-android-apk.yml'
 
 jobs:
@@ -25,7 +27,7 @@ jobs:
           cache: 'npm'
 
       - name: Set up Java 21 (Android Gradle)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -35,6 +37,12 @@ jobs:
 
       - name: Sync Capacitor Android configuration
         run: npx cap sync android
+
+      - name: Generate EthSwitch Android icons and splash screens
+        run: |
+          npm install --no-save --no-package-lock @capacitor/assets sharp
+          node scripts/generate-android-assets.mjs
+          npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#ffffff'
 
       - name: Build Android APK
         working-directory: android
